@@ -4,7 +4,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bower Collage: reel</title>
 <!-- Preview of a reel made by reel.py: the film in a phone-shaped 9:16 frame, with the song, on loop,
-     and its contact sheet under it. /collage/reel.html?name=<reel> -->
+     and its contact sheet under it. /collage/reel.html?name=<reel>
+     Sound is on: the page shows the poster with a Play control and starts the film with sound on the
+     click (browsers only autoplay muted, so it does not autoplay). It loads <name>-with-song.mp4 if there
+     is one (the earlier reels, whose <name>.mp4 is silent), otherwise <name>.mp4 (the garden, whose
+     <name>.mp4 carries the song). -->
 <style>
 :root{--ink:#15170f;--muted:#15170f8c;--faint:#15170f14;--rule:#15170f22;--paper:#f2f1ee;--card:#fbfaf7;--leaf:#4d5a35}
 *{box-sizing:border-box}
@@ -22,6 +26,11 @@ kbd{font:11px ui-monospace,monospace;border:1px solid var(--rule);border-bottom-
 #phone{display:flex;gap:40px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
 .frame{width:min(360px,92vw);background:var(--card);border:1px solid var(--rule);border-radius:22px;box-shadow:0 2px 10px #0001;overflow:hidden;padding:10px}
 video{display:block;width:100%;aspect-ratio:9/16;background:#e6e3db;border-radius:12px}
+.screen{position:relative}
+#big{position:absolute;inset:0;margin:auto;width:96px;height:96px;border-radius:50%;border:0;padding:0;
+  background:#15170fb8;color:#fbfaf7;font-size:40px;line-height:96px;text-align:center;box-shadow:0 2px 14px #0005}
+#big:hover{background:#15170fe0}
+#big[hidden]{display:none}
 .controls{display:flex;gap:8px;align-items:center;margin-top:10px}
 #time{margin-left:auto;color:var(--muted);font:12px ui-monospace,monospace}
 .hint{color:var(--muted);font-size:12.5px;margin:8px 2px 0}
@@ -39,10 +48,13 @@ video{display:block;width:100%;aspect-ratio:9/16;background:#e6e3db;border-radiu
   <section id="phone">
     <div>
       <div class="frame">
-        <video id="v" loop playsinline muted preload="auto"></video>
+        <div class="screen">
+          <video id="v" loop playsinline preload="auto"></video>
+          <button id="big" aria-label="Play with sound" disabled>&#9654;</button>
+        </div>
         <div class="controls">
           <button id="play">Play</button>
-          <button id="sound">Sound off</button>
+          <button id="sound">Sound on</button>
           <span id="time"></span>
         </div>
       </div>
@@ -70,8 +82,10 @@ $("title").textContent = `Reel: ${name}`;
 // film: load it whole into memory instead, then frame-stepping works
 const none = () => $("msg").textContent = `no film in out/reels/${name}/: run reel.py reels/${name}.json`;
 $("msg").textContent = "loading the film";
-fetch(url(`${name}-with-song.mp4`)).then(r => r.ok ? r.blob() : Promise.reject())
-  .then(b => { v.src = URL.createObjectURL(b); }).catch(none);
+v.poster = url("poster.jpg");
+const film = f => fetch(url(f)).then(r => r.ok ? r.blob() : Promise.reject());
+film(`${name}-with-song.mp4`).catch(() => film(`${name}.mp4`))
+  .then(b => { v.src = URL.createObjectURL(b); $("big").disabled = false; }).catch(none);
 $("contact").src = url("contact.jpg");
 $("sheetlink").href = url("contact.jpg");
 fetch(url("caption-credits.txt")).then(r => r.ok ? r.text() : "").then(t => $("credits").textContent = t);
@@ -87,7 +101,8 @@ function tick() {
   $("time").textContent = `${v.currentTime.toFixed(2)} s  frame ${f}`;
   if (v.duration) $("msg").textContent = `${Math.round(v.duration * FPS)} frames, ${v.duration.toFixed(2)} s`;
 }
-function toggle() { v.paused ? v.play() : v.pause(); }
+function start() { v.muted = false; v.play().catch(() => {}); }   // a click: sound on is allowed
+function toggle() { v.paused ? start() : v.pause(); }
 function step(n) {
   v.pause();
   const f = Math.round(v.currentTime * FPS) + n;
@@ -96,9 +111,11 @@ function step(n) {
 }
 $("play").onclick = toggle;
 $("sound").onclick = () => { v.muted = !v.muted; show(); };
-v.addEventListener("play", show); v.addEventListener("pause", show);
+$("big").onclick = start;
+v.addEventListener("play", () => { $("big").hidden = true; show(); });
+v.addEventListener("pause", () => { $("big").hidden = false; show(); });
 v.addEventListener("timeupdate", tick); v.addEventListener("seeked", tick);
-v.addEventListener("loadedmetadata", () => { tick(); v.play().catch(() => {}); });
+v.addEventListener("loadedmetadata", tick);
 v.onclick = toggle;
 addEventListener("keydown", e => {
   if (e.key === " ") { toggle(); e.preventDefault(); }

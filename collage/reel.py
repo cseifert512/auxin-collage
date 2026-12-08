@@ -5,6 +5,7 @@ photographs, torn paper, the paper ground and compose.over's paper shadow. Nothi
 drawings: pictures change by hard cuts on beats and half-beats, plus a slight paper "boil".
 
 Usage: python -P reel.py reels/<name>.json [--keys]   (two views, below; or one table view, further down)
+  A recipe with "view": "garden" is handed to garden.py (the looping garden; see its notes).
   ->  out/reels/<name>/<name>.mp4 (silent), <name>-with-song.mp4, contact.jpg (a tile per half-beat),
       contact-beats.jpg (a tile per beat), poster.jpg (the finished sheet), frames/ (the key drawings,
       named by beat), credits.json and caption-credits.txt.
@@ -1280,4 +1281,8 @@ def main(path, keys_only=False):
     print(out)
 
 if __name__ == "__main__":
-    main(sys.argv[1], "--keys" in sys.argv[2:])
+    if load(sys.argv[1]).get("view") == "garden":     # the garden loop lives in garden.py
+        import garden
+        garden.main(sys.argv[1], "--keys" in sys.argv[2:])
+    else:
+        main(sys.argv[1], "--keys" in sys.argv[2:])
