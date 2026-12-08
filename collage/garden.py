@@ -87,6 +87,13 @@ Opt-in, for a reel that changes softly (none of these is in the-garden or the-ga
   "loop_audio": true                    # the sound's tail crossfades into the song just before its start,
                                         # so the loop's own wrap is continuous; -x3.mp4 is then the loop
                                         # three times over, picture and sound, as a player loops it
+  "loop_audio": "after"                 # for a stretch whose start sounds like what follows its end (rather
+                                        # than its end like what comes before its start): the head
+                                        # crossfades from the song just after the end into the start, so
+                                        # the wrap plays as the song's own run past the end
+  "beats_file": "beats/walden-palladian.json"
+                                        # the song's beats from this file (same layout as music/beats.json:
+                                        # {"<song file name>": {"beats": [...], ...}}) instead of music/beats.json
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -117,7 +124,8 @@ class Garden:
         self.boil = bool(r.get("boil", 0))
         self.boil_every = r.get("boil_every", 4)
         self.paper = paper_ground(self.H, self.W, np.array(r.get("paper", [236, 233, 226]), np.float32), r.get("seed", 4))
-        bt = load(os.path.join(HERE, "music", "beats.json"))[os.path.basename(r["song"])]["beats"]
+        self.beats_file = r.get("beats_file", os.path.join("music", "beats.json"))   # opt-in: the recipe's own beats
+        bt = load(os.path.join(HERE, self.beats_file))[os.path.basename(r["song"])]["beats"]
         self.allbeats = bt
         self.k0 = r.get("song_start_beat", 0)
         self.nbeats = r.get("beats", 16)
@@ -830,7 +838,10 @@ def loop_films(G, ff, song, silent, out, nframes, sr=44100):
         parts.append(a)
     loop = np.concatenate(parts)
     st = pieces[0][0]
-    if G.r.get("loop_audio"):
+    if G.r.get("loop_audio") == "after":                     # opt-in: the head comes in from the song just past the end
+        en = pieces[-1][1]
+        loop[:2 * h] = y[en:en + 2 * h] * fo + loop[:2 * h] * fi
+    elif G.r.get("loop_audio"):
         loop[-2 * h:] = loop[-2 * h:] * fo + y[st - 2 * h:st] * fi
     else:
         loop[:h] *= np.linspace(0, 1, h, dtype=np.float32)[:, None]
@@ -855,7 +866,8 @@ def loop_films(G, ff, song, silent, out, nframes, sr=44100):
                 os.remove(p)
     print("sound: song beats %s; joins inside the loop at %s s; %s" % (
         " + ".join("%d-%d" % (s, e) for s, e in cut), ", ".join("%.3f" % j for j in joins) or "none",
-        "the tail crossfades 12 ms into the song just before beat %d, so the wrap runs on" % cut[0][0] if G.r.get("loop_audio")
+        "the head crossfades 12 ms in from the song just after the end, so the wrap runs on" if G.r.get("loop_audio") == "after"
+        else "the tail crossfades 12 ms into the song just before beat %d, so the wrap runs on" % cut[0][0] if G.r.get("loop_audio")
         else "6 ms fades at each end"))
     print("x3: the loop three times over, %.3f s" % (3 * dur))
 
@@ -890,6 +902,8 @@ def credits(G, out, cache):
         cr["bower_film"] = {"frames": G.film["dir"], "meta": G.film["meta"]}
     if G.cut:
         cr["song_cut"] = G.cut
+    if "beats_file" in G.r:                                  # opt-in, so credits for existing recipes are unchanged
+        cr["beats_file"] = G.r["beats_file"]
     write_credits(out, cr)
     if G.r.get("caption_lines"):                             # opt-in: the caption's opening lines in the recipe's words
         p = os.path.join(out, "caption-credits.txt")
