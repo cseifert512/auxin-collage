@@ -1,0 +1,30 @@
+{
+  "view": "garden",
+  "song": "music/secret garden - echo angel.mp3",
+  "song_start_beat": 64,
+  "beats": 16,
+  "poster_beat": 16.5,
+  "caption_lines": ["The Bower's timber frame through four years of its planting, grown season by season in our plant simulator; nothing AI-generated.", "Drawn from the building model, one season to a beat."],
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "boil": 0, "boil_every": 4,
+  "bower": {"building": "bldg-patches", "bower_width": 0.90, "centre": [0.48, 0.50]},
+  "film": {"frames": "out/growth/six-bay-meadow-v2", "feather": 0.04,
+           "holds": [[1, 80], [2, 85], [3, 88], [4, 92],
+                     [5, 96], [6, 101], [7, 104], [8, 108],
+                     [9, 112], [10, 117], [11, 120], [12, 124],
+                     [13, 128], [14, 133], [15, 136], [16, 140]]},
+  "grounds": {},
+  "plants": [],
+  "cards": [
+    {"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.48, 0.12], "width": 0.64, "margin": 7, "fill": "ink"}
+  ],
+  "events": [
+    {"beat": 1,  "bower": "film"},
+    {"beat": 1,  "view": [0.49, 0.46, 0.36]},
+    {"beat": 5,  "view": [0.50, 0.40, 0.26]},
+    {"beat": 9,  "view": [0.49, 0.46, 0.36]},
+    {"beat": 13, "view": [0.50, 0.40, 0.26]},
+    {"beat": 15, "land": "bower"}
+  ]
+}

@@ -67,6 +67,11 @@ Opt-in, for a reel that changes softly (none of these is in the-garden or the-ga
       # edges fade to nothing over that share of its height, so no rectangle shows
       # "frames_close": a second folder of the same film drawn larger (meta.json "scale", e.g. 2), used
       # for close-ups so they stay sharp
+      # "holds": [[1, 80], [2, 85], ...]: instead of a timeline, each listed film frame shown from its beat
+      # until the next (hard cuts on the beat; frames may be any, e.g. one per season)
+      # "outline": {"margin": 6, "soft": 1.0, "close": 5, "threshold": 0.4}: in the wide view, a paper margin
+      # (frame px) round the film frame's whole shape, as the cut-outs have, with their shadow; recomputed per
+      # film frame, softened (soft, frame px), small gaps closed first (close, frame px)
   {"beat": 19, "view": [0.454, 0.594, 0.15]},
       # the film seen as a crop: centre and width in shares of the film frame, filling the reel's width
       # (a hard cut; the film keeps playing); "wide" goes back to the whole Bower in its place
@@ -237,11 +242,17 @@ class Garden:
         if close["n"] != wide["n"]:
             raise SystemExit("film: %s has %d frames, %s has %d" % (wide["dir"], wide["n"], close["dir"], close["n"]))
         n = wide["n"]
-        pins = f.get("timeline") or [[f["start"], 0], [f["start"] + f["beats"], n - 1]]
+        holds = f.get("holds")                                # opt-in: [[beat, film frame], ...], each held from its beat
+        if holds:
+            if any(b1 <= b0 for (b0, _), (b1, _) in zip(holds, holds[1:])) or any(not 0 <= v < n for _, v in holds):
+                raise SystemExit("film holds: beats must rise, frames must lie in 0..%d" % (n - 1))
+            pins = [[holds[0][0], 0], [holds[-1][0] + 1, n - 1]]   # unused: holds decide every frame
+        else:
+            pins = f.get("timeline") or [[f["start"], 0], [f["start"] + f["beats"], n - 1]]
         if any(b1 <= b0 or v1 < v0 for (b0, v0), (b1, v1) in zip(pins, pins[1:])) or pins[0][1] != 0 or pins[-1][1] != n - 1:
             raise SystemExit("film timeline: beats must rise, frames must not fall, from frame 0 to frame %d" % (n - 1))
-        self.film = {"wide": wide, "close": close, "n": n, "pins": pins, "steps": f.get("steps", []),
-                     "step_mix": f.get("step_mix", 6), "dir": wide["dir"], "meta": wide["meta"]}
+        self.film = {"wide": wide, "close": close, "n": n, "pins": pins, "steps": f.get("steps", []), "holds": holds,
+                     "step_mix": f.get("step_mix", 6), "dir": wide["dir"], "meta": wide["meta"], "outline": f.get("outline")}
         if close is not wide:
             self.film["close_dir"] = close["dir"]
 
@@ -249,6 +260,12 @@ class Garden:
         """Which film frame shows on reel frame i: an index, or (a, b, w) across a listed step, where the
         two real neighbouring frames cross-dissolve over step_mix reel frames (w of b, eased)."""
         f = self.film
+        if f.get("holds"):                                   # opt-in: a chosen frame held from each listed beat, cut on it
+            cur = f["holds"][0][1]
+            for b, v in f["holds"]:
+                if round(self.at_beat(bt, b) * self.fps) <= i:
+                    cur = v
+            return int(cur)
         fx = [round(self.at_beat(bt, b) * self.fps) for b, _ in f["pins"]]
         fv = [v for _, v in f["pins"]]
         p = float(np.interp(i, fx, fv))
@@ -311,9 +328,41 @@ class Garden:
             pm = np.dstack([im[..., :3].astype(np.float32) * a[..., None], a])   # premultiplied, so no fringe
             del im
             pm = cv2.warpAffine(pm, A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+            if self.film.get("outline") and view is None:
+                self.film_outline(canvas, pm[..., 3])
             a = np.clip(pm[..., 3:4], 0, 1)
             canvas *= 1 - a
             canvas += np.clip(pm[..., :3], 0, 255)
+
+    def film_outline(self, canvas, alpha):
+        """Opt-in ("outline" in the film, wide view only): a paper margin round the whole shape of the film
+        frame (timber and plants), as the plant cut-outs have, with their soft shadow; recomputed per film
+        frame, its uneven scissor edge fixed in place so it does not boil."""
+        o = self.film["outline"]
+        F = self.F
+        m = o.get("margin", 6) * F                           # frame px -> master px
+        if not hasattr(self, "_outline_noise"):
+            rng = np.random.default_rng(o.get("seed", 7))
+            n = cv2.GaussianBlur(rng.standard_normal((self.H, self.W)).astype(np.float32), (0, 0), 4 * F)
+            self._outline_noise = n / (np.abs(n).max() + 1e-6)
+        # the shape: the film's alpha, softened first so single stems and leaves do not each get a ribbon
+        sh = alpha
+        if o.get("close", 0):                                # small gaps between members filled, frame px
+            k = int(round(o["close"] * F)) | 1
+            sh = cv2.morphologyEx(sh, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        d = cv2.distanceTransform((sh < o.get("threshold", 0.3)).astype(np.uint8), cv2.DIST_L2, 5)
+        paper = np.clip(m * (1 + 0.3 * self._outline_noise) - d + 0.5, 0, 1)
+        if o.get("soft", 1.0):
+            paper = cv2.GaussianBlur(paper, (0, 0), o.get("soft", 1.0) * F)
+        if o.get("shadow", True):                            # as compose.over draws the cut-outs' shadow
+            s = cv2.GaussianBlur(paper, (0, 0), 5) * 0.22
+            M = np.float32([[1, 0, 5], [0, 1, 7]])
+            s = cv2.warpAffine(s, M, (self.W, self.H))[..., None]
+            canvas *= 1 - s
+            canvas += np.array([60, 55, 50], np.float32) * s
+        p = paper[..., None]
+        canvas *= 1 - p
+        canvas += np.array(o.get("paper", [241, 244, 245]), np.float32) * p
 
     # -- grounds
     def ground(self, key):
@@ -630,10 +679,12 @@ def main(path, keys_only=False):
     keys, evf = G.plan(bt)
     nframes = len(keys)
     cache, film_cache = {}, {}
+    used = set()                                             # every drawing shown, film ones too, for the credits
     light = G.r.get("mix_light", "linear")
     def get(k):
         if k[0] == "mix":                                    # a frame of a dissolve: made each time, not kept
             return blend(get(k[1]), get(k[2]), k[3], light)
+        used.add(k)
         if k[1][0] == "film":                                # film frames mostly show once: keep only the last few
             if k not in film_cache:
                 if len(film_cache) >= 4:
@@ -719,7 +770,7 @@ def main(path, keys_only=False):
     dur = nframes / G.fps
     if G.cut or G.r.get("loop_audio"):
         loop_films(G, ff, song, silent, out, nframes)
-        credits(G, out, cache)
+        credits(G, out, used)
         report(G, cache, worst, nframes, t_start)
         print(out)
         return
@@ -747,7 +798,7 @@ def main(path, keys_only=False):
                    ["-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
     os.remove(x3)
     print("x3: %d frames = %.3f s over song beats %d to %d" % (written, dur3, G.k0, G.k0 + 3 * G.nbeats))
-    credits(G, out, cache)
+    credits(G, out, used)
     report(G, cache, worst, nframes, t_start)
     print(out)
 
@@ -809,6 +860,7 @@ def loop_films(G, ff, song, silent, out, nframes, sr=44100):
     print("x3: the loop three times over, %.3f s" % (3 * dur))
 
 def credits(G, out, cache):
+    """cache: the key of every drawing shown."""
     marks = load(os.path.join(HERE, "out", G.bname + ".json"))
     used = {pid for k in cache for pid in k[2]}
     plants, seen = [], set()
@@ -839,6 +891,10 @@ def credits(G, out, cache):
     if G.cut:
         cr["song_cut"] = G.cut
     write_credits(out, cr)
+    if G.r.get("caption_lines"):                             # opt-in: the caption's opening lines in the recipe's words
+        p = os.path.join(out, "caption-credits.txt")
+        rest = open(p, encoding="utf8").read().splitlines()[2:]
+        open(p, "w", encoding="utf8").write("\n".join(list(G.r["caption_lines"]) + rest) + "\n")
 
 def report(G, cache, worst, nframes, t_start):
     print("bower: building frame x %.3f at master (%.2f frame px per render px), box at (%d, %d) master px" % (G.k, G.k / G.F, G.bx, G.by))
