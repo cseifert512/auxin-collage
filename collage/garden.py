@@ -51,6 +51,28 @@ A garden recipe (sizes "at frame scale" are pixels of the output frame, 1080 wid
   ]
 }
 Beats are 1-indexed; every event starts on the frame nearest its real beat time.
+
+Opt-in, for a reel that changes softly (none of these is in the-garden or the-garden-hold):
+  {"beat": 15, "ground": "paper", "bower": "hero", "mix": 0.5}
+      # mix: the change this event makes arrives over that many beats, eased (smoothstep), instead of on
+      # one frame: the frame drawn without the event and the frame drawn with it, blended. A "land" with
+      # a mix fades in without the landing poses. Mixes may not overlap one another or the close.
+  {"beat": 16, "bower": "film", "mix": 1}
+      # the Bower drawn from a frame sequence registered to out/<building>.png (same pixel grid), the
+      # whole frame placed with the hero's transform, in place of the cut-out:
+  "film": {"frames": "out/growth/stand-in", "start": 17, "beats": 8, "feather": 0.04},
+      # frames/0000.png ... and meta.json ({"frames": n, "background": "white" or "alpha"}). White:
+      # laid over the paper by multiply (white leaves it untouched); alpha: laid over. Frame 0 is held
+      # until start, the frames are spread over beats, the last is held after. feather: the frame's
+      # edges fade to nothing over that share of its height, so no rectangle shows
+  "close": {"beat": 27, "beats": 2},
+      # from that beat to the end, the whole frame dissolves (eased) into the loop's first frame
+  "mix_light": "linear",                # blend dissolves in linear light (default) or "srgb"
+  "song_cut": [[64, 88], [92, 96]],     # the song's beats to play, in order (they must add up to beats);
+                                        # the frames follow these beats; joins crossfade over 12 ms
+  "loop_audio": true                    # the sound's tail crossfades into the song just before its start,
+                                        # so the loop's own wrap is continuous; -x3.mp4 is then the loop
+                                        # three times over, picture and sound, as a player loops it
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -92,12 +114,26 @@ class Garden:
         self.plants = {p["id"]: p for p in r.get("plants", [])}
         self.plant_cache, self.plant_info = {}, {}
         self.matches = load(MATCHES) if os.path.exists(MATCHES) else {}
+        self.cut = r.get("song_cut")
+        if self.cut:
+            if self.cut[0][0] != self.k0 or sum(e - s for s, e in self.cut) != self.nbeats:
+                raise SystemExit("song_cut must start at song_start_beat and add up to %d beats" % self.nbeats)
+            if max(e for s, e in self.cut) >= len(bt):
+                raise SystemExit("song_cut runs past the song's last beat")
         self.setup_bower()
         self.setup_still()
         self.setup_cards()
+        self.setup_film()
 
     # -- time: one pass of the loop over beats k .. k + nbeats of the song
     def beat_times(self, p=0):
+        if self.cut:                                         # the song's beats in the cut's order, from 0
+            out, t = [0.0], 0.0
+            for s, e in self.cut:
+                for j in range(s, e):
+                    t += self.allbeats[j + 1] - self.allbeats[j]
+                    out.append(t)
+            return out
         k = self.k0 + p * self.nbeats
         return [b - self.t0 for b in self.allbeats[k:k + self.nbeats + 1]]
 
@@ -155,6 +191,66 @@ class Garden:
             self.bower_cache.pop(next(iter(self.bower_cache)))
         self.bower_cache[state] = out
         return out
+
+    # -- the Bower as a film: a frame sequence on the building render's pixel grid
+    def setup_film(self):
+        f = self.r.get("film")
+        self.film = None
+        if not f:
+            return
+        d = os.path.join(HERE, f["frames"])
+        meta = load(os.path.join(d, "meta.json"))
+        n = int(meta["frames"] if isinstance(meta.get("frames"), int) else meta["frame_count"])
+        bg = meta.get("background", "white").split()[0]      # "alpha (transparent; ...)" reads as alpha
+        if bg not in ("white", "alpha"):
+            raise SystemExit("film %s: background %r is neither white nor alpha" % (f["frames"], bg))
+        files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
+        missing = [p for p in files if not os.path.exists(p)]
+        if missing:
+            raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (f["frames"], len(missing), n, missing[0]))
+        ren = cv2.imread(os.path.join(HERE, "out", self.bname + ".png"), cv2.IMREAD_UNCHANGED)
+        first = cv2.imread(files[0], cv2.IMREAD_UNCHANGED)
+        if first.shape[:2] != ren.shape[:2]:
+            raise SystemExit("film %s: frames are %dx%d, out/%s.png is %dx%d" % (f["frames"], first.shape[1], first.shape[0], self.bname, ren.shape[1], ren.shape[0]))
+        h, w = first.shape[:2]
+        # the edges fade out over feather of the frame's height (smoothstep), so no rectangle shows
+        fe = max(1.0, f.get("feather", 0.04) * h)
+        ex = np.clip(np.minimum(np.arange(w) + 0.5, w - 0.5 - np.arange(w)) / fe, 0, 1)
+        ey = np.clip(np.minimum(np.arange(h) + 0.5, h - 0.5 - np.arange(h)) / fe, 0, 1)
+        m = np.minimum(ey[:, None], ex[None, :]).astype(np.float32)
+        self.film = {"files": files, "n": n, "bg": bg, "start": f["start"], "beats": f["beats"], "dir": f["frames"],
+                     "edge": m * m * (3 - 2 * m), "meta": meta}
+        # the building frame's pixels onto the master frame: the hero's own transform
+        self.film_A = np.array([[self.k, 0, self.box_ox], [0, self.k, self.box_oy]])
+
+    def film_index(self, bt, t):
+        """Which film frame shows at film time t (s)."""
+        f = self.film
+        ts, te = self.at_beat(bt, f["start"]), self.at_beat(bt, f["start"] + f["beats"])
+        if t <= ts:
+            return 0
+        return int(min(f["n"] - 1, round((t - ts) / (te - ts) * (f["n"] - 1))))
+
+    def lay_film(self, canvas, idx):
+        f = self.film
+        im = cv2.imread(f["files"][idx], cv2.IMREAD_UNCHANGED)
+        flag = cv2.INTER_CUBIC if self.k > 1 else cv2.INTER_AREA
+        if f["bg"] == "white":
+            if im.ndim == 3 and im.shape[2] == 4:
+                a = im[..., 3:4].astype(np.float32) / 255
+                im = im[..., :3].astype(np.float32) * a + 255 * (1 - a)
+            mul = 1 - (1 - im[..., :3].astype(np.float32) / 255) * f["edge"][..., None]
+            mul = cv2.warpAffine(mul, self.film_A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(1, 1, 1))
+            canvas *= np.clip(mul, 0, 1)
+        else:
+            if im.ndim == 2 or im.shape[2] != 4:
+                raise SystemExit("film %s: background alpha but frame %d has no alpha" % (f["dir"], idx))
+            a = im[..., 3].astype(np.float32) / 255 * f["edge"]
+            pm = np.dstack([im[..., :3].astype(np.float32) * a[..., None], a])   # premultiplied, so no dark fringe
+            pm = cv2.warpAffine(pm, self.film_A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+            a = np.clip(pm[..., 3:4], 0, 1)
+            canvas *= 1 - a
+            canvas += np.clip(pm[..., :3], 0, 255)
 
     # -- grounds
     def ground(self, key):
@@ -315,13 +411,40 @@ class Garden:
 
     # -- frames
     def plan(self, bt):
-        """For each frame of one pass (beat times bt, from 0), the key of its drawing; and the events."""
+        """For each frame of one pass (beat times bt, from 0), the key of its drawing; and the events.
+        A key is (ground, bower, placed, landing, cyc), or ("mix", key, key, w) for a frame of a dissolve."""
         evs = sorted(self.r["events"], key=lambda e: e["beat"])
         nframes = round(bt[self.nbeats] * self.fps)
         frames = [round(self.at_beat(bt, e["beat"]) * self.fps) for e in evs]
         for e in evs:
             if "land" in e and e["land"] not in self.plants and e["land"] not in self.still:
                 raise SystemExit("event at beat %g: nothing called %r to land" % (e["beat"], e["land"]))
+        keys = self.states(evs, frames, nframes, bt)
+        windows = []                                         # each dissolve: (first frame, end frame, key before, key after)
+        for j, (e, f) in enumerate(zip(evs, frames)):
+            if "mix" in e:
+                f1 = round(self.at_beat(bt, e["beat"] + e["mix"]) * self.fps)
+                before = self.states(evs[:j] + evs[j + 1:], frames[:j] + frames[j + 1:], nframes, bt)
+                windows.append((f, min(f1, nframes), before, keys))
+        c = self.r.get("close")
+        if c:
+            f = round(self.at_beat(bt, c["beat"]) * self.fps)
+            windows.append((f, nframes, keys, [keys[0]] * nframes))
+        windows.sort(key=lambda w: w[0])
+        for a, b in zip(windows, windows[1:]):
+            if b[0] < a[1]:
+                raise SystemExit("two dissolves overlap, at frames %d and %d" % (a[0], b[0]))
+        out = list(keys)
+        for f0, f1, A, B in windows:
+            n = f1 - f0
+            for i in range(f0, f1):
+                u = (i - f0 + 0.5) / n                       # sampled mid-frame: never all before, never all after
+                w = round(u * u * (3 - 2 * u), 4)
+                out[i] = ("mix", A[i], B[i], w) if A[i] != B[i] else B[i]
+        return out, list(zip(evs, frames))
+
+    def states(self, evs, frames, nframes, bt):
+        """The key of each frame's drawing for these events, every change on its own frame."""
         order = [p["id"] for p in self.r.get("plants", [])] + list(self.still)
         poses = self.r.get("landing", [])
         keys = []
@@ -339,13 +462,18 @@ class Garden:
                     v = e["bower"]
                     if v == "hero":
                         bower = "hero"
+                    elif v == "film":
+                        if not self.film:
+                            raise SystemExit("event at beat %g: bower film, but the recipe has no film" % e["beat"])
+                        bower = "film"
                     else:
                         src = prev_ground if v == "relay" else v
                         bower = "hero" if src == "paper" else ("cut", src)
                 if "land" in e:
                     if e["land"] not in placed:
                         placed.append(e["land"])
-                    last_land = (e["land"], f)
+                    if "mix" not in e:                       # a mixed landing fades in, without the poses
+                        last_land = (e["land"], f)
                 if "clear" in e:
                     c = e["clear"]
                     placed = [] if c == "all" else [x for x in placed if x not in c]
@@ -357,8 +485,10 @@ class Garden:
                         landing = (last_land[0], pi)
                     acc += ps["frames"]
             cyc = (i // self.boil_every) % 3 if self.boil else 0
+            if bower == "film":
+                bower = ("film", self.film_index(bt, i / self.fps))
             keys.append((ground, bower, tuple(sorted(placed, key=order.index)), landing, cyc))
-        return keys, list(zip(evs, frames))
+        return keys
 
     def piece_at(self, pid):
         if pid in self.plants:
@@ -384,12 +514,27 @@ class Garden:
         for i, pid in enumerate(placed):
             if layer[pid] == "back":
                 self.put(canvas, pid, landing, cyc, i)
-        over(canvas, self.bower(bower), self.bx, self.by)
+        if bower[0] == "film":
+            self.lay_film(canvas, bower[1])
+        else:
+            over(canvas, self.bower(bower), self.bx, self.by)
         for i, pid in enumerate(placed):
             if layer[pid] != "back":
                 self.put(canvas, pid, landing, cyc, i)
         np.clip(canvas, 0, 255, out=canvas)
         return cv2.resize(canvas.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_AREA)
+
+_S2L = ((np.arange(256) / 255.0) ** 1.0)
+_S2L = np.where(_S2L <= 0.04045, _S2L / 12.92, ((_S2L + 0.055) / 1.055) ** 2.4).astype(np.float32)
+_L2S = np.linspace(0, 1, 4096)
+_L2S = np.clip(255 * np.where(_L2S <= 0.0031308, _L2S * 12.92, 1.055 * _L2S ** (1 / 2.4) - 0.055) + 0.5, 0, 255).astype(np.uint8)
+
+def blend(a, b, w, light="linear"):
+    """Two finished uint8 frames mixed, w of b: in linear light (sRGB decoded and encoded again) or as sRGB."""
+    if light == "srgb":
+        return np.clip(a.astype(np.float32) * (1 - w) + b.astype(np.float32) * w + 0.5, 0, 255).astype(np.uint8)
+    m = _S2L[a] * (1 - w) + _S2L[b] * w
+    return _L2S[np.clip(m * 4095 + 0.5, 0, 4095).astype(np.int32)]
 
 def describe(e):
     for k in ("ground", "bower", "land", "clear"):
@@ -414,8 +559,17 @@ def main(path, keys_only=False):
     bt = G.beat_times(0)
     keys, evf = G.plan(bt)
     nframes = len(keys)
-    cache = {}
+    cache, film_cache = {}, {}
+    light = G.r.get("mix_light", "linear")
     def get(k):
+        if k[0] == "mix":                                    # a frame of a dissolve: made each time, not kept
+            return blend(get(k[1]), get(k[2]), k[3], light)
+        if k[1][0] == "film":                                # film frames mostly show once: keep only the last few
+            if k not in film_cache:
+                if len(film_cache) >= 4:
+                    film_cache.pop(next(iter(film_cache)))
+                film_cache[k] = G.draw(k)
+            return film_cache[k]
         if k not in cache:
             cache[k] = G.draw(k)
         return cache[k]
@@ -439,7 +593,9 @@ def main(path, keys_only=False):
         if not any(ff == f and "land" in e for e, ff in evf):
             named.setdefault(keys[f], "%s-%s" % (beat_name(b), "_".join(here) or "hold"))
         for e, ff in evf:
-            if ff == f and "land" in e:
+            if ff == f and "land" in e and "mix" in e:
+                named.setdefault(keys[f], "%s-land-%s-mixing" % (beat_name(b), e["land"]))
+            elif ff == f and "land" in e:
                 acc = 0
                 for pi, ps in enumerate(G.r.get("landing", [])):
                     named.setdefault(keys[min(f + acc, nframes - 1)], "%s-land-%s-pose%d" % (beat_name(b), e["land"], pi + 1))
@@ -451,6 +607,8 @@ def main(path, keys_only=False):
         if f < nframes:
             half[f] = b2 / 2
     lush = keys[round(G.at_beat(bt, 13) * G.fps) - 1] if G.nbeats >= 13 else keys[-1]
+    if "poster_beat" in G.r:
+        lush = keys[min(nframes - 1, round(G.at_beat(bt, G.r["poster_beat"]) * G.fps))]
     cv2.imwrite(os.path.join(out, "poster.jpg"), get(lush), [cv2.IMWRITE_JPEG_QUALITY, 95])
 
     def sheets(thumbs):
@@ -489,6 +647,12 @@ def main(path, keys_only=False):
     sheets(thumbs)
     song = os.path.join(HERE, G.r["song"])
     dur = nframes / G.fps
+    if G.cut or G.r.get("loop_audio"):
+        loop_films(G, ff, song, silent, out, nframes)
+        credits(G, out, cache)
+        report(G, cache, worst, nframes, t_start)
+        print(out)
+        return
     ain, aout = song_segment(ff, song, G.t0, dur, None)
     subprocess.run([ff, "-y", "-loglevel", "error", "-i", silent] + ain + ["-map", "0:v", "-map", "1:a", "-c:v", "copy"] + aout +
                    ["-movflags", "+faststart", os.path.join(out, G.name + ".mp4")], check=True)
@@ -517,6 +681,63 @@ def main(path, keys_only=False):
     report(G, cache, worst, nframes, t_start)
     print(out)
 
+def loop_films(G, ff, song, silent, out, nframes, sr=44100):
+    """The sound for a reel with a song_cut or loop_audio, made here sample by sample: the cut's pieces of
+    the song joined by 12 ms equal-power crossfades; with loop_audio, the last 12 ms crossfade into the
+    song just before the loop's first beat, so when a player wraps the loop the sound runs on unbroken.
+    Then <name>.mp4, and <name>-x3.mp4: the loop three times over, picture and sound, as a player loops it."""
+    import soundfile as sf
+    raw = subprocess.run([ff, "-loglevel", "error", "-i", song, "-f", "f32le", "-ac", "2", "-ar", str(sr), "-"],
+                         check=True, stdout=subprocess.PIPE).stdout
+    y = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    cut = G.cut or [[G.k0, G.k0 + G.nbeats]]
+    L = int(round(nframes / G.fps * sr))                   # exactly the picture's length
+    sp = lambda b: int(round(G.allbeats[b] * sr))
+    pieces = [[sp(s), sp(e)] for s, e in cut]
+    pieces[-1][1] += L - sum(e - s for s, e in pieces)      # the frame-rounding remainder, a few ms at most
+    h = int(round(0.006 * sr))
+    th = np.linspace(0, np.pi / 2, 2 * h, dtype=np.float32)[:, None]
+    fo, fi = np.cos(th), np.sin(th)
+    parts, joins = [], []
+    for j, (s, e) in enumerate(pieces):
+        a = y[s:e].copy()
+        if j > 0:                                            # crossfade across the join, centred on it
+            ps = pieces[j - 1][1]
+            a[:h] = y[ps:ps + h] * fo[h:] + y[s:s + h] * fi[h:]
+            parts[-1][-h:] = y[ps - h:ps] * fo[:h] + y[s - h:s] * fi[:h]
+            joins.append(sum(len(p) for p in parts) / sr)
+        parts.append(a)
+    loop = np.concatenate(parts)
+    st = pieces[0][0]
+    if G.r.get("loop_audio"):
+        loop[-2 * h:] = loop[-2 * h:] * fo + y[st - 2 * h:st] * fi
+    else:
+        loop[:h] *= np.linspace(0, 1, h, dtype=np.float32)[:, None]
+        loop[-h:] *= np.linspace(1, 0, h, dtype=np.float32)[:, None]
+    assert len(loop) == L
+    wav = os.path.join(out, G.name + "-loop.tmp.wav")
+    wav3 = os.path.join(out, G.name + "-loop3.tmp.wav")
+    lst = os.path.join(out, G.name + "-x3.tmp.txt")
+    sf.write(wav, loop, sr, subtype="FLOAT")
+    sf.write(wav3, np.concatenate([loop] * 3), sr, subtype="FLOAT")
+    dur = L / sr
+    aac = ["-c:a", "aac", "-b:a", "192k"]
+    try:
+        subprocess.run([ff, "-y", "-loglevel", "error", "-i", silent, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy"] + aac +
+                       ["-t", "%.4f" % dur, "-movflags", "+faststart", os.path.join(out, G.name + ".mp4")], check=True)
+        open(lst, "w").write("".join("file '%s'\n" % silent.replace("\\", "/") for _ in range(3)))
+        subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav3, "-map", "0:v", "-map", "1:a",
+                        "-c:v", "copy"] + aac + ["-t", "%.4f" % (3 * dur), "-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
+    finally:
+        for p in (wav, wav3, lst):
+            if os.path.exists(p):
+                os.remove(p)
+    print("sound: song beats %s; joins inside the loop at %s s; %s" % (
+        " + ".join("%d-%d" % (s, e) for s, e in cut), ", ".join("%.3f" % j for j in joins) or "none",
+        "the tail crossfades 12 ms into the song just before beat %d, so the wrap runs on" % cut[0][0] if G.r.get("loop_audio")
+        else "6 ms fades at each end"))
+    print("x3: the loop three times over, %.3f s" % (3 * dur))
+
 def credits(G, out, cache):
     marks = load(os.path.join(HERE, "out", G.bname + ".json"))
     used = {pid for k in cache for pid in k[2]}
@@ -543,6 +764,10 @@ def credits(G, out, cache):
           "buildings": [{"building": G.bname, "snapshot": marks["snapshot"], "variant": marks["variant"]}],
           "patches": load(os.path.join(HERE, "textures", "textures.json")),
           "plants": caption_rows, "plant_pieces": plants, "grounds": grounds}
+    if G.film:
+        cr["bower_film"] = {"frames": G.film["dir"], "meta": G.film["meta"]}
+    if G.cut:
+        cr["song_cut"] = G.cut
     write_credits(out, cr)
 
 def report(G, cache, worst, nframes, t_start):
