@@ -53,6 +53,11 @@ const SILVERED = 0xb3aa9a;
 const MARKED = 0x2a6a50;
 /** The line that edges coloured timber: the ink, warmed. */
 const WOOD_LINE = 0x33261b;
+/**
+ * Lines are drawn so many pixels wide, of the picture as drawn. A picture drawn at twice the size for the same view
+ * takes ?stroke=2, so that its lines keep their weight against the building.
+ */
+const STROKE = Number(new URL(location.href).searchParams.get('stroke') ?? 1) || 1;
 /** Years for a face turned full to the sky to go about two thirds of the way to silver. */
 const WEATHERING_YEARS = 1.1;
 
@@ -308,7 +313,7 @@ export async function loadTimber(url: string, centrelines: readonly Centreline[]
     }
     if (coloured) age(look === 'bare' ? 'bare' : 'kept');
     ink.color.setHex(coloured ? WOOD_LINE : INK);
-    ink.linewidth = coloured ? 0.85 : 1;
+    ink.linewidth = (coloured ? 0.85 : 1) * STROKE;
   }
   setLook('wood');
 
@@ -338,7 +343,7 @@ export function drawCables(cables: readonly { points: readonly number[][] }[], m
       positions.push(a[0]!, a[2]!, -a[1]!, b[0]!, b[2]!, -b[1]!);
     }
   }
-  const object = new LineSegments2(new LineSegmentsGeometry().setPositions(positions.length ? positions : [0, 0, 0, 0, 0, 0]), new LineMaterial(marked ? { color: MARKED, linewidth: 1.7, toneMapped: false } : { color: MUTED, linewidth: 0.55, toneMapped: false }));
+  const object = new LineSegments2(new LineSegmentsGeometry().setPositions(positions.length ? positions : [0, 0, 0, 0, 0, 0]), new LineMaterial(marked ? { color: MARKED, linewidth: 1.7 * STROKE, toneMapped: false } : { color: MUTED, linewidth: 0.55 * STROKE, toneMapped: false }));
   object.frustumCulled = false;
   object.visible = positions.length > 0;
   object.name = 'cables';
@@ -375,7 +380,7 @@ export function drawBeds(stations: readonly { position: readonly number[] }[], r
       positions.push(x + radiusM * Math.cos(a0), z + 0.004, -(y + radiusM * Math.sin(a0)), x + radiusM * Math.cos(a1), z + 0.004, -(y + radiusM * Math.sin(a1)));
     }
   }
-  const object = new LineSegments2(new LineSegmentsGeometry().setPositions(positions), new LineMaterial({ color: MUTED, linewidth: 0.8, toneMapped: false }));
+  const object = new LineSegments2(new LineSegmentsGeometry().setPositions(positions), new LineMaterial({ color: MUTED, linewidth: 0.8 * STROKE, toneMapped: false }));
   object.frustumCulled = false;
   object.name = 'beds';
   return object;

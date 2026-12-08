@@ -387,7 +387,7 @@ function draw(now: number): void {
       paper.shadeChanged();
     }
     plants.group.visible = growing() && !bareFrame;
-    steel.visible = growing() && steelM > 0 && !bareFrame;
+    steel.visible = growing() && steelM > 0;
     timber.setAge((state.at - planted) / 365.25);
     describe();
     state.drawnAt = state.at;
@@ -438,7 +438,7 @@ function draw(now: number): void {
   if (!filming) requestAnimationFrame(draw);
 }
 let filmClock = performance.now();
-/** A frame of the timber alone, standing, with nothing yet planted or strung: what a film of growth opens on. */
+/** A frame of the timber standing with its training lines strung and nothing yet planted: what a film of growth opens on. */
 let bareFrame = false;
 requestAnimationFrame(draw);
 
