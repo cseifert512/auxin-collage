@@ -51,6 +51,20 @@ A recipe (positions are shares of the frame, sizes of pieces in frame pixels whe
   ]
 }
 Beats are 1-indexed; every event starts on the frame nearest its real beat time.
+
+Opt-ins (a recipe without them renders as before):
+  "video_dir": "video/walk-2"                 where the clips are cut to and read from
+  "bower": {..., "margin": 4, "shadow": [dx, dy, blur, strength],
+            "contrast": {"dL": 15, "dab": 15, "dE": 32}}
+        margin: extra paper round the Bower, frame px. "bower": "auto" in an event fills the Bower with
+        the clip that was the ground just before only if, at three moments, its mean lightness or colour
+        (CIELAB) differs from the ground under the members by dL or dab, and (with dE) the weakest quarter
+        of the member pixels differs by dE; otherwise the hero. The choice is printed per beat.
+  pieces: "scale" shrinks a torn piece as well as an oval
+  cards: "turn", and "label": {"pad": [px, py], "paper": [B, G, R]}: the wordmark in ink on a torn strip
+  "band_check": true, "cover_beats": [...]    print pieces inside the band round the Bower, and the share
+                                              of the frame where the ground still shows at those beats
+  "encode": {"crf", "maxrate", "bufsize"}, "encode_x3": {...}   delivery bitrates (default: crf 12 master)
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -146,7 +160,11 @@ class Walk:
         self.setup_bower()
         self.setup_pieces()
         self.setup_cards()
+        self.cover = None
         self.plan()
+        if any(e.get("bower") == "auto" for e in self.events):
+            self.resolve_auto()
+            self.plan()
 
     def at_beat(self, b):
         i = int(np.floor(b)); f = b - i
@@ -159,7 +177,7 @@ class Walk:
     # -- clips: files, timelines, registration
     def clip_file(self, cid):
         c = self.r["clips"][cid]
-        return os.path.join(HERE, "video", c.get("same_as", cid) + ".mp4")
+        return os.path.join(HERE, self.r.get("video_dir", "video"), c.get("same_as", cid) + ".mp4")
 
     def clip_spec(self, cid):
         c = dict(self.r["clips"][cid])
@@ -252,6 +270,22 @@ class Walk:
         self.members = np.clip(cv2.resize(ren[y0:y1, x0:x1, 3].astype(np.float32) / 255, (w, h), interpolation=cv2.INTER_AREA), 0, 1)
         self.bx, self.by = int(round(cx * self.fw - w / 2)), int(round(cy * self.fh - h / 2))
         self.hero_rgb, self.hero_a = hero[..., :3], hero[..., 3] / 255
+        m = b.get("margin", 0)                               # opt-in: more paper round the cut, frame px
+        if m:
+            P = int(np.ceil(m)) + 4
+            border = lambda im: cv2.copyMakeBorder(im, P, P, P, P, cv2.BORDER_CONSTANT, value=0)
+            a0 = border(self.hero_a.astype(np.float32))
+            rgb0 = cv2.copyMakeBorder(self.hero_rgb, P, P, P, P, cv2.BORDER_REPLICATE)
+            self.members = border(self.members)
+            d = cv2.distanceTransform((a0 < 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+            n = noise(a0.shape, 3, self.seed * 31)
+            add = np.clip(m * (1 + 0.35 * n) - d + 0.5, 0, 1)
+            a1 = np.maximum(a0, add)
+            rgb0 = (rgb0 * a0[..., None] + PAPER * (a1 - a0)[..., None]) / np.maximum(a1, 1e-4)[..., None]
+            self.hero_rgb, self.hero_a = rgb0.astype(np.float32), a1.astype(np.float32)
+            self.bx, self.by = self.bx - P, self.by - P
+            h, w = a1.shape
+        self.bower_shadow = tuple(b.get("shadow", [3, 4, 3.0, 0.22]))
         # three parts, torn apart along two wandering lines
         tears = b.get("tears", [0.36, 0.66])
         yy = np.arange(h, dtype=np.float32)
@@ -290,7 +324,7 @@ class Walk:
                     white = np.maximum(white, band)
             white = white * a
             rgb = rgb * (1 - white[..., None]) + PAPER * white[..., None]
-        self.over(canvas, rgb, a, x0, y0, shadow=(3, 4, 3.0, 0.22))
+        self.over(canvas, rgb, a, x0, y0, shadow=self.bower_shadow)
 
     # -- compositing
     def over(self, canvas, rgb, a, x, y, shadow=None):
@@ -303,6 +337,8 @@ class Walk:
             sh = cv2.GaussianBlur(ap, (0, 0), blur) * st
             self.blend(canvas, None, sh, x + dx - pad, y + dy - pad, SHADOW)
         self.blend(canvas, rgb, a, x, y)
+        if self.cover is not None:
+            self.blend(self.cover, None, a, x, y, np.float32(1))
 
     @staticmethod
     def blend(canvas, rgb, a, x, y, colour=None):
@@ -313,6 +349,8 @@ class Walk:
             return
         aa = a[Y0 - y:Y1 - y, X0 - x:X1 - x, None]
         src = colour if rgb is None else rgb[Y0 - y:Y1 - y, X0 - x:X1 - x]
+        if canvas.ndim == 2:
+            aa = aa[..., 0]
         canvas[Y0:Y1, X0:X1] = canvas[Y0:Y1, X0:X1] * (1 - aa) + src * aa
 
     # -- pieces: a torn (or cut) shape with a clip playing inside
@@ -456,18 +494,37 @@ class Walk:
             paper = np.clip(m * (1 + 0.9 * n) - d + 0.5, 0, 1)
             paper = np.maximum(paper, shape)
             rgb = ink * shape[..., None] + PAPER * (1 - shape[..., None])
+            if c.get("label"):                               # opt-in: the letters printed on a torn strip of paper
+                lb = c["label"]
+                px, py = lb.get("pad", [40, 24])
+                sh = src[..., 3].astype(np.float32) / 255
+                tp = 14
+                H, W = sh.shape[0] + 2 * py + 2 * tp, sh.shape[1] + 2 * px + 2 * tp
+                _, paper = self.torn(W, H, tp, zlib.crc32(c["id"].encode()) + 3)
+                col = np.array(lb.get("paper", [228, 236, 238]), np.float32)
+                grain = np.random.default_rng(5).normal(0, 2.0, (H, W, 1)).astype(np.float32)
+                rgb = np.clip(col + grain - 3 * noise((H, W), 25, 9)[..., None], 0, 255)
+                inkc = src[..., :3].astype(np.float32)
+                y0, x0 = py + tp, px + tp
+                reg = rgb[y0:y0 + sh.shape[0], x0:x0 + sh.shape[1]]
+                rgb[y0:y0 + sh.shape[0], x0:x0 + sh.shape[1]] = reg * (1 - sh[..., None]) + inkc * sh[..., None]
+                self.cards[c["id"]] = {"rgb": rgb, "a": paper, "x": c["at"][0] * self.fw - W / 2, "y": c["at"][1] * self.fh - H / 2,
+                                       "turn": c.get("turn", 0)}
+                continue
             H, W = shape.shape
             self.cards[c["id"]] = {"rgb": rgb, "a": paper, "x": c["at"][0] * self.fw - W / 2, "y": c["at"][1] * self.fh - H / 2}
 
     def draw_card(self, canvas, cid, pose):
         c = self.cards[cid]
         rgb, a, x, y = c["rgb"], c["a"], c["x"], c["y"]
-        if pose is not None:
-            ps = self.r["landing"][pose]
+        turn = c.get("turn", 0) + (self.r["landing"][pose]["turn"] if pose is not None else 0)
+        if turn:
             h, w = a.shape
-            M = cv2.getRotationMatrix2D((w / 2, h / 2), ps["turn"], 1)
+            M = cv2.getRotationMatrix2D((w / 2, h / 2), turn, 1)
             rgba = cv2.warpAffine(np.dstack([rgb, a]), M, (w, h), flags=cv2.INTER_LINEAR, borderValue=0)
             rgb, a = rgba[..., :3], rgba[..., 3]
+        if pose is not None:
+            ps = self.r["landing"][pose]
             x, y = x + ps["offset"][0], y + ps["offset"][1]
         self.over(canvas, rgb, a, int(round(x)), int(round(y)), shadow=(3, 4, 3.0, 0.25))
 
@@ -525,6 +582,52 @@ class Walk:
         worst = max(sum(1 for c in cuts if 0 <= (c - s) % self.N < self.fps) for s in range(self.N))
         self.flash = (len(cuts), worst)
 
+    def resolve_auto(self):
+        """Opt-in "bower": "auto": the Bower is filled with the clip that was the ground just before only if
+        that fill stands clearly apart from the ground under its members (the difference of their mean
+        lightness, or of their mean colour, in CIELAB, at three moments of the fill), else the hero cut."""
+        thr = self.r["bower"].get("contrast", {"dL": 15, "dab": 15})
+        m = self.members > 0.5
+        def lab(im):
+            return cv2.cvtColor(np.clip(cv2.GaussianBlur(im, (0, 0), 6) / 255, 0, 1).astype(np.float32), cv2.COLOR_BGR2Lab)
+        # opt-in "dE": also ask that the weakest quarter of the member pixels stands apart from what is under
+        # them by dE (CIELAB, blurred), since two means can differ while the fill melts into much of the ground
+        self.fill_report = []
+        for e, f in self.evf:
+            if e.get("bower") != "auto":
+                continue
+            prev = self.states[f - 1][0] if f > 0 else None
+            nxt = min([ff for ee, ff in self.evf if "bower" in ee and ff > f] + [self.N])
+            worst, rows = None, []
+            for g in (f, (f + nxt) // 2, nxt - 1):
+                A = lab(self.registered(prev, g, self.bower_box))
+                B = lab(self.registered(self.states[g][0], g, self.bower_box))
+                a, b = A[m].mean(0), B[m].mean(0)
+                dL, dab = abs(a[0] - b[0]), float(np.hypot(a[1] - b[1], a[2] - b[2]))
+                sc = max(dL / thr["dL"], dab / thr["dab"])
+                if "dE" in thr:
+                    p25 = float(np.percentile(np.linalg.norm(A[m] - B[m], axis=1), 25))
+                    rows.append((dL, dab, p25))
+                    sc = min(sc, p25 / thr["dE"])
+                else:
+                    rows.append((dL, dab))
+                worst = sc if worst is None else min(worst, sc)
+            e["bower"] = prev if worst >= 1 else "hero"
+            self.fill_report.append((e["beat"], prev, self.states[f][0], rows, e["bower"]))
+
+    def band_check(self, band=30):
+        """Placed pieces (no landing pose) against the Bower's box grown by band px: overlaps in px."""
+        x0, y0, x1, y1 = self.bower_box
+        x0, y0, x1, y1 = x0 - band, y0 - band, x1 + band, y1 + band
+        out = {}
+        for pid, P in self.pieces.items():
+            if not P["to"]:
+                continue
+            A = self.piece_pose(pid, "placed", None)
+            a = cv2.warpAffine(P["paper"], A, (self.fw, self.fh), flags=cv2.INTER_LINEAR, borderValue=0)
+            out[pid] = (int((a[max(0, y0):y1, max(0, x0):x1] > 0.5).sum()), float((a > 0.5).sum()) / (self.fw * self.fh))
+        return out
+
     def draw(self, f):
         ground, bower, off, items = self.states[f]
         canvas = self.ground(ground, f)
@@ -548,14 +651,15 @@ class Walk:
 # ---------------------------------------------------------------- jobs
 
 def cut_clips(R, source):
-    os.makedirs(os.path.join(HERE, "video"), exist_ok=True)
+    vdir = os.path.join(HERE, R.get("video_dir", "video"))
+    os.makedirs(vdir, exist_ok=True)
     for cid, c in R["clips"].items():
         if "same_as" in c:
             continue
         w = int(c.get("width", 608))
         x0 = int(round(c.get("cx", 0.5) * 1920 - w / 2)) // 2 * 2
         x0 = max(0, min(1920 - w, x0))
-        dst = os.path.join(HERE, "video", cid + ".mp4")
+        dst = os.path.join(vdir, cid + ".mp4")
         dur = c["out"] - c["in"]
         subprocess.run([FF, "-y", "-v", "error", "-ss", "%.3f" % c["in"], "-i", source, "-t", "%.3f" % dur, "-map", "0:v:0", "-an",
                         "-vf", "crop=%d:%d:%d:0" % (w, SRC_H, x0), "-r", "30", "-c:v", "libx264", "-crf", "8", "-preset", "medium",
@@ -619,6 +723,14 @@ def main(path, mode):
     print("song beat %d at %.3f s; %d beats = %.3f s = %d frames; ground cuts %d, at most %d in any second" % (
         G.k0, G.t0, G.nbeats, G.bt[-1], G.N, *G.flash))
     print("restarts (film frames):", {k: v["restarts"] for k, v in G.clips.items() if v["restarts"]})
+    for b, prev, under, rows, got in getattr(G, "fill_report", []):
+        print("  bower at beat %g: fill %s over %s: dL/dab[/p25 dE] %s -> %s" % (b, prev, under, " ".join("/".join("%.0f" % v for v in r) for r in rows), got))
+    if G.r.get("band_check"):
+        bc = G.band_check()
+        print("  pieces: px inside the band round the Bower, and share of the frame:",
+              {k: "%d px, %.3f" % v for k, v in bc.items()}, "total %.3f" % sum(v[1] for v in bc.values()))
+    covered = {}
+    cover_f = set(G.frame_of(b) for b in G.r.get("cover_beats", []))
     beat_f = {G.frame_of(b): b for b in range(1, G.nbeats + 1)}
     peak = set(range(G.frame_of(21), G.frame_of(22)))
     join = set(range(G.N - 6, G.N)) | set(range(6))
@@ -644,24 +756,46 @@ def main(path, mode):
     try:
         if mode == "keys":
             for f in sorted(set(beat_f) | join | {poster_f} | set(range(G.frame_of(21), G.frame_of(21) + 3))):
+                G.cover = np.zeros((G.fh, G.fw), np.float32) if f in cover_f else None
                 keep(f, G.draw(f))
+                if G.cover is not None:
+                    covered[f] = 1 - float(G.cover.mean())
+            G.cover = None
+            if covered:
+                print("ground visible (share of frame) at beats:", {beat_f.get(f, f): round(v, 2) for f, v in sorted(covered.items())})
             sheets()
             return
-        enc = ["-c:v", "libx264", "-crf", "15", "-preset", "slow", "-vf",
+        E = G.r.get("encode")                                # opt-in: a lighter delivered file, made from a fine master
+        q = ["-crf", "12"] if E else ["-crf", "15"]
+        enc = ["-c:v", "libx264"] + q + ["-preset", "slow", "-vf",
                "scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p",
                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                "-r", str(G.fps), "-movflags", "+faststart"]
-        silent = os.path.join(out, G.name + "-silent.mp4")
+        silent = os.path.join(out, G.name + ("-master.tmp.mp4" if E else "-silent.mp4"))
         proc = subprocess.Popen([FF, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (G.fw, G.fh),
                                  "-r", str(G.fps), "-i", "-"] + enc + [silent], stdin=subprocess.PIPE)
         for f in range(G.N):
+            G.cover = np.zeros((G.fh, G.fw), np.float32) if f in cover_f else None
             img = G.draw(f)
+            if G.cover is not None:
+                covered[f] = 1 - float(G.cover.mean())
             keep(f, img)
             proc.stdin.write(img.tobytes())
             if f % 60 == 0:
                 print("  frame %d / %d, %.0f s" % (f, G.N, time.time() - t_start), flush=True)
         proc.stdin.close(); proc.wait()
+        G.cover = None
+        if covered:
+            print("ground visible (share of frame) at beats:", {beat_f.get(f, f): round(v, 2) for f, v in sorted(covered.items())})
         sheets()
+        master = silent
+        def venc(spec):
+            return ["-c:v", "libx264", "-crf", str(spec["crf"]), "-maxrate", spec["maxrate"], "-bufsize", spec["bufsize"],
+                    "-preset", "slow", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
+                    "-color_trc", "bt709", "-color_range", "tv"]
+        if E:
+            silent = os.path.join(out, G.name + "-silent.mp4")
+            subprocess.run([FF, "-y", "-loglevel", "error", "-i", master] + venc(E) + ["-movflags", "+faststart", silent], check=True)
         wav, wav3, dur, beats_dur = loop_sound(G, out)
         lst = os.path.join(out, G.name + "-x3.tmp.txt")
         aac = ["-c:a", "aac", "-b:a", "192k"]
@@ -669,11 +803,12 @@ def main(path, mode):
             subprocess.run([FF, "-y", "-loglevel", "error", "-i", silent, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy"] + aac +
                            ["-t", "%.4f" % dur, "-movflags", "+faststart", os.path.join(out, G.name + ".mp4")], check=True)
             with open(lst, "w") as fh:
-                fh.write("".join("file '%s'\n" % silent.replace("\\", "/") for _ in range(3)))
-            subprocess.run([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav3, "-map", "0:v", "-map", "1:a",
-                            "-c:v", "copy"] + aac + ["-t", "%.4f" % (3 * dur), "-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
+                fh.write("".join("file '%s'\n" % (master if E else silent).replace("\\", "/") for _ in range(3)))
+            v3 = venc(G.r["encode_x3"]) if E else ["-c:v", "copy"]
+            subprocess.run([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav3, "-map", "0:v", "-map", "1:a"]
+                           + v3 + aac + ["-t", "%.4f" % (3 * dur), "-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
         finally:
-            for p in (wav, wav3, lst):
+            for p in (wav, wav3, lst) + ((master,) if E else ()):
                 if os.path.exists(p):
                     os.remove(p)
         print("sound: song beats %d-%d, %.4f s (beats span %.4f s); the tail crossfades 12 ms into the song just before beat %d" % (
