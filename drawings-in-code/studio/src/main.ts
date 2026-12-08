@@ -122,7 +122,8 @@ const growth = touring ? touring.inSeason(grownWhole, url.get('days')) : grownWh
 // a ring on the ground where each plant of this planting goes in
 const bower = (await (await fetch(bowerUrl)).json()) as { stations: { id: string; position: number[] }[]; cables?: { id: string; points: number[][] }[] };
 const bedsUsed = new Set(growth.plants.map((p) => p.stationId));
-paper.scene.add(drawBeds(bower.stations.filter((s) => bedsUsed.has(s.id))));
+// ?ground=0 leaves the ground out, and the rings drawn on it with it
+if (url.get('ground') !== '0') paper.scene.add(drawBeds(bower.stations.filter((s) => bedsUsed.has(s.id))));
 // and any cables this version of the building has, strung once the timber stands
 // as thin as they are, or marked in green to be looked at (?lines=marked)
 const steel = drawCables(bower.cables ?? [], url.get('lines') === 'marked');
@@ -252,6 +253,15 @@ function setView(id: ViewId): void {
 }
 for (const b of viewButtons) b.addEventListener('click', () => setView(b.dataset['view'] as ViewId));
 if (['drawing', 'approach', 'inside', 'plan', 'round'].includes(url.get('view') ?? '')) setView(url.get('view') as ViewId);
+// ?eye=17,3.4,19&at=0,2.6,0&fov=34: a camera fixed where another picture was taken from, in three.js axes (y up),
+// as collage/still.html names its own; so a picture of the same snapshot made there can be matched pixel for pixel
+const fixedAt = (name: string) => (url.get(name) ?? '').split(',').map(Number);
+if (url.has('eye') && url.has('at')) {
+  const [eye, at] = [fixedAt('eye'), fixedAt('at')];
+  if (eye.length !== 3 || at.length !== 3 || ![...eye, ...at].every(Number.isFinite)) throw new Error('?eye= and ?at= are each three numbers: x,y,z in three.js axes');
+  setView('approach');
+  paper.fix(eye, at, Number(url.get('fov') ?? 34));
+}
 
 // ---- timber, and which planting ----------------------------------------------------------------------------------
 let look: TimberLook = url.get('timber') === 'ink' ? 'ink' : url.get('timber') === 'bare' ? 'bare' : 'wood';
@@ -376,8 +386,8 @@ function draw(now: number): void {
       built = assembly.set(share);
       paper.shadeChanged();
     }
-    plants.group.visible = growing();
-    steel.visible = growing() && steelM > 0;
+    plants.group.visible = growing() && !bareFrame;
+    steel.visible = growing() && steelM > 0 && !bareFrame;
     timber.setAge((state.at - planted) / 365.25);
     describe();
     state.drawnAt = state.at;
@@ -428,6 +438,8 @@ function draw(now: number): void {
   if (!filming) requestAnimationFrame(draw);
 }
 let filmClock = performance.now();
+/** A frame of the timber alone, standing, with nothing yet planted or strung: what a film of growth opens on. */
+let bareFrame = false;
 requestAnimationFrame(draw);
 
 // for stills and checks: put the picture at a moment and a view
@@ -531,7 +543,11 @@ Object.assign(window, {
       await this.film(p.at ?? state.at, 0);
       await this.film(p.at ?? state.at, 0);
     },
-    async film(at: number, seconds: number, tour?: [number, number]) {
+    async film(at: number, seconds: number, tour?: [number, number], bare = false) {
+      if (bare !== bareFrame) {
+        bareFrame = bare;
+        state.drawnAt = Number.NaN;
+      }
       // a camera that moves: where it is so many seconds into a film so many seconds long (paper.tour)
       if (tour) {
         if (paper.view() !== 'approach') setView('approach');

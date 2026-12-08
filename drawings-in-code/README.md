@@ -102,6 +102,13 @@ and from just short of the middle of the room it looks up into the crown (`tour`
 path is worked out from the building's own approach view, its middle and its height, so it follows a new
 building. Nothing is written over the picture in this one.
 
+`node pipeline/frames.mjs six-bay-meadow-v2 --run=place-10y --eye=17,3.4,19 --at=0,2.6,0 --fov=34 --frames=150`
+takes the growth from a camera that does not move, named as a three.js page names its own (y up), so that it
+falls pixel for pixel on a picture of the same snapshot made there (the collage's `still.html`). It writes lossless
+PNGs on a clear ground at 2400 x 1600: the first the timber alone, standing, then the day of planting to the last
+midsummer, evenly spaced. In the studio that is `?plate&ground=0&eye=..&at=..&fov=..`; `ground=0` leaves out the
+ground, its shade and the beds.
+
 `--still=day:3399` (a day of growth) or `--still=build:0.5` (a share of the assembly) takes one picture and makes
 no film. The training lines are drawn as thin as they are, which is nearly not at all; `--lines=marked`, or
 `?lines=marked` in the studio, draws them in green to be looked at.

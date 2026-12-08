@@ -124,6 +124,8 @@ export function makePaper(
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), shade);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  // ?ground=0: no ground at all, not even its shade, for a picture to be laid over another one
+  ground.visible = asked.get('ground') !== '0';
   scene.add(ground);
 
   // In plan only: what explains the shade. A small sun, in the factory drawings' red for what moves, stands out
@@ -366,6 +368,35 @@ export function makePaper(
   }
   setView('drawing');
 
+  /**
+   * A camera that stands where another picture was taken from, and stays there: the approach's camera put at
+   * `eye`, looking at `at`, with `fovDeg` from top to bottom of the sheet. In three.js axes (y up), as a three.js
+   * page names its camera, so that a picture made elsewhere from the same snapshot can be matched pixel for pixel.
+   */
+  let fixed: { eye: THREE.Vector3; at: THREE.Vector3; fovDeg: number } | null = null;
+  function placeFixed(): void {
+    if (!fixed) return;
+    const c = controls.approach!;
+    c.enableDamping = false;
+    c.minDistance = 0;
+    c.maxDistance = Infinity;
+    c.maxPolarAngle = Math.PI;
+    c.enabled = false;
+    approach.position.copy(fixed.eye);
+    c.target.copy(fixed.at);
+    approach.up.set(0, 1, 0);
+    approach.lookAt(fixed.at);
+    approach.fov = fixed.fovDeg;
+    approach.updateProjectionMatrix();
+    approach.updateMatrixWorld(true);
+  }
+  function fix(eye: readonly number[], at: readonly number[], fovDeg: number): void {
+    fixed = { eye: new THREE.Vector3(eye[0]!, eye[1]!, eye[2]!), at: new THREE.Vector3(at[0]!, at[1]!, at[2]!), fovDeg };
+    placeFixed();
+    approachFov = approach.fov;
+    moved = true;
+  }
+
   function resize(): boolean {
     const width = Math.max(1, canvas.clientWidth);
     const height = Math.max(1, canvas.clientHeight);
@@ -392,6 +423,7 @@ export function makePaper(
       controls.approach!.update();
     }
     if (tall) approach.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(standpoints.approachTall.acrossDeg) / 2) / approach.aspect));
+    if (fixed) placeFixed();
     approach.updateProjectionMatrix();
     inside.updateProjectionMatrix();
     approachFov = approach.fov;
@@ -429,6 +461,7 @@ export function makePaper(
     setView,
     turnTo,
     focus,
+    fix,
     /** Where a place in the building falls in the drawing as it is now set up: 0 to 1 across the picture and down it. */
     project(at: readonly number[]): [number, number] {
       drawing.updateMatrixWorld();
