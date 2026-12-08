@@ -1,0 +1,54 @@
+{
+  "recipe": "still-05",
+  "song": "music/secret garden - echo angel.mp3",
+  "first_beat": 0,
+  "beats": 24,
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "boil": 1, "boil_every": 4,
+  "sheet": {"fit": [0.90, 0.72], "centre": [0.50, 0.48]},
+  "photo": {"fit": [0.78, 0.62], "centre": [0.50, 0.46], "max_enlarge": 1.25, "turn": [0.8, 1.8]},
+  "lift": {"offset": [34, -48], "turn": 4,
+           "shadow": {"offset": [15, 21], "blur": 12.5, "strength": 0.18}},
+  "landing": [
+    {"frames": 2, "offset": [-10, -14], "turn": 3},
+    {"frames": 2, "offset": [3, 2], "turn": -1}
+  ],
+  "events": [
+    {"beat": 1,    "photo": "foxglove-spire", "show": "whole"},
+    {"beat": 2,    "photo": "foxglove-spire", "show": "tear", "p": 0.25},
+    {"beat": 2.5,  "photo": "foxglove-spire", "show": "tear", "p": 0.5},
+    {"beat": 3,    "photo": "foxglove-spire", "show": "tear", "p": 0.75},
+    {"beat": 3.5,  "photo": "foxglove-spire", "show": "tear", "p": 1.0},
+    {"beat": 4,    "photo": "foxglove-spire", "show": "lifted"},
+    {"beat": 4.5,  "photo": "foxglove-spire", "show": "gone"},
+    {"beat": 5,    "land": "foxglove-spire"},
+    {"beat": 6,    "land": "foxglove-spire#2"},
+
+    {"beat": 7,    "photo": "teasel-dry", "show": "whole"},
+    {"beat": 7.5,  "photo": "teasel-dry", "show": "tear", "p": 0.5},
+    {"beat": 8,    "photo": "teasel-dry", "show": "tear", "p": 1.0},
+    {"beat": 8.5,  "photo": "teasel-dry", "show": "lifted"},
+    {"beat": 9,    "land": "teasel-dry"},
+
+    {"beat": 10,   "photo": "wild-carrot", "show": "tear", "p": 1.0},
+    {"beat": 10.5, "photo": "wild-carrot", "show": "lifted"},
+    {"beat": 11,   "land": "wild-carrot"},
+
+    {"beat": 12,   "photo": "honeysuckle", "show": "tear", "p": 1.0},
+    {"beat": 12.5, "photo": "honeysuckle", "show": "lifted"},
+    {"beat": 13,   "land": "honeysuckle"},
+
+    {"beat": 14,   "photo": "fern", "show": "tear", "p": 1.0},
+    {"beat": 14.5, "photo": "fern", "show": "gone"},
+    {"beat": 15,   "land": "fern"},
+    {"beat": 16,   "land": "haw-pair"},
+
+    {"beat": 17,   "photo": "foxglove-spire", "show": "gone"},
+    {"beat": 18,   "photo": "teasel-dry", "show": "gone"},
+    {"beat": 19,   "photo": "wild-carrot", "show": "gone"},
+    {"beat": 20,   "photo": "honeysuckle", "show": "gone"},
+
+    {"beat": 21,   "land": "birches"}
+  ]
+}

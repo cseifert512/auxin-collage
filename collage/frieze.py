@@ -95,6 +95,78 @@ def piece(asset, px_high, rot=0, flip=False):
         a = cv2.warpAffine(a, M, (nw, nh), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
     return a
 
+def recipe_pieces(rec, cut, k, ox, oy, flip=False, without=()):
+    """A still's recipe set down at scale k: its building cut (from building()) and every item, as
+    positioned RGBA pieces in drawing order (back items, the building, front items), exactly as
+    compose.py places them. k is building-frame pixels to output pixels; (ox, oy) is where the
+    building frame's top-left corner goes; "flip" mirrors the whole set. Each piece is a dict:
+    label, asset (None for the building), item (the recipe item, or None), rgba, x, y (float
+    top-left), layer ("back", "building" or "front")."""
+    marks = load(os.path.join(HERE, "out", rec["building"] + ".json"))
+    byname = {m["name"]: m for m in marks["marks"]}
+    items = [it for it in rec["items"] if it["asset"] not in without]
+    bH, bW = cut.shape[:2]
+    _, _, y0, y1 = ink_box(rec["building"])
+    bh = y1 - y0                 # compose.py's measure: plant heights and dx/dy are shares of it
+    def to_sheet(u, v):          # a point of the building's frame on the sheet
+        return ox + k * (bW - u if flip else u), oy + k * v
+
+    def item(it):
+        at = it["at"]
+        if isinstance(at, str):
+            mem, end = at.split(":")
+            u, v = byname[mem][end][:2]
+        else:
+            u, v = at[0] * bW, at[1] * bH
+        x, y = to_sheet(u, v)
+        dx, dy = (-1 if flip else 1) * it.get("dx", 0) * bh * k, it.get("dy", 0) * bh * k
+        a = piece(it["asset"], it.get("height", 0.4) * bh * k, (-1 if flip else 1) * it.get("rot", 0), bool(it.get("flip")) != flip)
+        h, w = a.shape[:2]
+        anc = it.get("anchor", "bottom")
+        return {"label": it["asset"], "asset": it["asset"], "item": it, "rgba": a,
+                "x": x - w / 2 + dx, "y": (y - h if anc == "bottom" else y if anc == "top" else y - h / 2) + dy,
+                "layer": "back" if it.get("layer") == "back" else "front"}
+
+    out = [item(it) for it in items if it.get("layer") == "back"]
+    b = cv2.resize(cut, (round(bW * k), round(bH * k)), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+    if flip:
+        b = b[:, ::-1]
+    out.append({"label": rec["building"], "asset": None, "item": None, "rgba": b, "x": ox, "y": oy, "layer": "building"})
+    out += [item(it) for it in items if it.get("layer") != "back"]
+    return out
+
+_ink = {}
+def ink_box(name):
+    """The building render's inked box (alpha > 8): x0, x1, y0, y1 in its frame."""
+    if name not in _ink:
+        a = cv2.imread(os.path.join(HERE, "out", name + ".png"), cv2.IMREAD_UNCHANGED)[..., 3]
+        ys, xs = np.nonzero(a > 8)
+        _ink[name] = (xs.min(), xs.max(), ys.min(), ys.max())
+    return _ink[name]
+
+OWN = "Bower's own photograph"
+
+def caption_credits(plants):
+    """The caption block: one line per credit and licence (names only), Bower's own photographs on one line."""
+    own = [p["asset"] for p in plants if p["licence"] == OWN]
+    others = {}
+    for p in plants:
+        if p["licence"] != OWN:
+            others.setdefault((p["credit"], p["licence"]), []).append(p["asset"])
+    lines = ["Collage of real photographs; nothing generated.",
+             "Bower's own photographs: the building's cladding" + (", " + ", ".join(own) if own else "") + "."]
+    for (cr, lic), assets in others.items():   # licence name only: the file links would pass Instagram's 2200 characters
+        lines.append("%s: %s, %s" % (", ".join(assets), cr.removeprefix("Photo: "), lic.split(" http")[0].strip()))
+    return "\n".join(lines) + "\n"
+
+def write_credits(out, credits):
+    """credits.json and caption-credits.txt in out/; credits["plants"] is a list of asset, source, credit, licence."""
+    json.dump(credits, open(os.path.join(out, "credits.json"), "w", encoding="utf8"), indent=2)
+    text = caption_credits(credits["plants"])
+    open(os.path.join(out, "caption-credits.txt"), "w", encoding="utf8").write(text)
+    if len(text) > 1800:
+        print("note: the caption credits are %d characters; an Instagram caption holds 2200" % len(text))
+
 def main(path, guides=False):
     t0 = time.time()
     r = load(path)
@@ -123,8 +195,11 @@ def main(path, guides=False):
         h, w = a.shape[:2]
         anc = it.get("anchor", "bottom")
         if put(label + it["asset"], a, x - w / 2 + dx, (y - h if anc == "bottom" else y if anc == "top" else y - h / 2) + dy):
-            meta = load(os.path.join(HERE, "library", it["asset"] + ".json"))   # credited only if it shows
-            credits["plants"][it["asset"]] = {"asset": it["asset"], "source": meta["source"], "credit": meta["credit"], "licence": meta["licence"]}
+            credit(it["asset"])
+
+    def credit(asset):               # credited only if it shows
+        meta = load(os.path.join(HERE, "library", asset + ".json"))
+        credits["plants"][asset] = {"asset": asset, "source": meta["source"], "credit": meta["credit"], "licence": meta["licence"]}
 
     def sheet_item(it):
         x, y = it["at"][0] * U, it["at"][1] * H
@@ -132,46 +207,22 @@ def main(path, guides=False):
 
     def panel(p):
         rec = load(os.path.join(HERE, "recipes", p["recipe"] + ".json"))
-        items = [it for it in rec["items"] if it["asset"] not in p.get("without", ())]
         cut, (x0, x1, y0, y1) = building(rec["building"], rec.get("margin", 6), rec.get("seed", 4))
         marks = load(os.path.join(HERE, "out", rec["building"] + ".json"))
-        byname = {m["name"]: m for m in marks["marks"]}
-        bH, bW = cut.shape[:2]
-        bh = y1 - y0                 # compose.py's measure: plant heights and dx/dy are shares of it
-        k = p["height"] * H / bh     # building frame pixels to master pixels
+        bW = cut.shape[1]
+        k = p["height"] * H / (y1 - y0)   # building frame pixels to master pixels
         flip = bool(p.get("flip"))
         cx = (x0 + x1 + 1) / 2       # middle of the inked width, frame pixels (pixel edges, not centres)
         if flip:
             cx = bW - cx
         ox = p["x"] * U - k * cx
         oy = (r.get("ground", 0.74) + p.get("dy", 0)) * H - k * (y1 + 1)
-        def to_sheet(u, v):          # a point of the building's frame on the sheet
-            return ox + k * (bW - u if flip else u), oy + k * v
         credits["buildings"].append({"panel": p["recipe"], "building": rec["building"], "snapshot": marks["snapshot"], "variant": marks["variant"]})
         credits["patches"] = load(os.path.join(HERE, "textures", "textures.json"))
-
-        def item(it):
-            at = it["at"]
-            if isinstance(at, str):
-                mem, end = at.split(":")
-                u, v = byname[mem][end][:2]
-            else:
-                u, v = at[0] * bW, at[1] * bH
-            x, y = to_sheet(u, v)
-            plant(p["recipe"] + ":", it, it.get("height", 0.4) * bh * k, x, y,
-                  (-1 if flip else 1) * it.get("dx", 0) * bh * k, it.get("dy", 0) * bh * k, flip, -1 if flip else 1)
-
-        for it in items:
-            if it.get("layer") == "back":
-                item(it)
-        b = cv2.resize(cut, (round(bW * k), round(bH * k)), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
-        if flip:
-            b = b[:, ::-1]
-        put(p["recipe"] + ":" + rec["building"], b, ox, oy)
-        del b, cut
-        for it in items:
-            if it.get("layer") != "back":
-                item(it)
+        for pc in recipe_pieces(rec, cut, k, ox, oy, flip, p.get("without", ())):
+            if put(p["recipe"] + ":" + pc["label"], pc["rgba"], pc["x"], pc["y"]) and pc["asset"]:
+                credit(pc["asset"])
+        del cut
 
     for it in r.get("items", []):
         if it.get("layer") == "back":
@@ -217,21 +268,7 @@ def main(path, guides=False):
 
     # credits: every source, once; the caption block groups Bower's own photographs into one line
     credits["plants"] = list(credits["plants"].values())
-    json.dump(credits, open(os.path.join(out, "credits.json"), "w", encoding="utf8"), indent=2)
-    OWN = "Bower's own photograph"
-    own = [p["asset"] for p in credits["plants"] if p["licence"] == OWN]
-    others = {}
-    for p in credits["plants"]:
-        if p["licence"] != OWN:
-            others.setdefault((p["credit"], p["licence"]), []).append(p["asset"])
-    lines = ["Collage of real photographs; nothing generated.",
-             "Bower's own photographs: the building's cladding" + (", " + ", ".join(own) if own else "") + "."]
-    for (cr, lic), assets in others.items():   # licence name only: the file links would pass Instagram's 2200 characters
-        lines.append("%s: %s, %s" % (", ".join(assets), cr.removeprefix("Photo: "), lic.split(" http")[0].strip()))
-    text = "\n".join(lines) + "\n"
-    open(os.path.join(out, "caption-credits.txt"), "w", encoding="utf8").write(text)
-    if len(text) > 1800:
-        print("note: the caption credits are %d characters; an Instagram caption holds 2200" % len(text))
+    write_credits(out, credits)
 
     pk = peak_mb()
     print("sheet %d x %d at master, %d x %d as %d slides of %d x %d; %.1f s, peak memory %s MB" % (
