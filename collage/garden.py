@@ -65,6 +65,15 @@ Opt-in, for a reel that changes softly (none of these is in the-garden or the-ga
       # laid over the paper by multiply (white leaves it untouched); alpha: laid over. Frame 0 is held
       # until start, the frames are spread over beats, the last is held after. feather: the frame's
       # edges fade to nothing over that share of its height, so no rectangle shows
+      # "frames_close": a second folder of the same film drawn larger (meta.json "scale", e.g. 2), used
+      # for close-ups so they stay sharp
+  {"beat": 19, "view": [0.454, 0.594, 0.15]},
+      # the film seen as a crop: centre and width in shares of the film frame, filling the reel's width
+      # (a hard cut; the film keeps playing); "wide" goes back to the whole Bower in its place
+  "grounds": {"soft": {"photo": "Taraxacum", "focus": [0.96, 0.75], "scale": 3.0, "gain": 0.8}},
+      # gain: the photograph darkened (below 1) or lightened evenly
+  "cards": [{"id": "bower", ..., "margin": 0, "fill": [240, 236, 226]}],
+      # fill as RGB: one flat colour; margin 0: no paper round the shape
   "close": {"beat": 27, "beats": 2},
       # from that beat to the end, the whole frame dissolves (eased) into the loop's first frame
   "mix_light": "linear",                # blend dissolves in linear light (default) or "srgb"
@@ -193,61 +202,115 @@ class Garden:
         return out
 
     # -- the Bower as a film: a frame sequence on the building render's pixel grid
+    def film_set(self, rel, feather):
+        """One folder of film frames: its files, count, background, scale against out/<building>.png and edge fade."""
+        d = os.path.join(HERE, rel)
+        meta = load(os.path.join(d, "meta.json"))
+        n = int(meta["frames"] if isinstance(meta.get("frames"), int) else meta["frame_count"])
+        bg = meta.get("background", "white").split()[0]      # "alpha (transparent; ...)" reads as alpha
+        if bg not in ("white", "alpha"):
+            raise SystemExit("film %s: background %r is neither white nor alpha" % (rel, bg))
+        files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
+        missing = [p for p in files if not os.path.exists(p)]
+        if missing:
+            raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (rel, len(missing), n, missing[0]))
+        sc = float(meta.get("scale", 1))
+        ren = cv2.imread(os.path.join(HERE, "out", self.bname + ".png"), cv2.IMREAD_UNCHANGED)
+        first = cv2.imread(files[0], cv2.IMREAD_UNCHANGED)
+        h, w = first.shape[:2]
+        if (h, w) != (int(round(ren.shape[0] * sc)), int(round(ren.shape[1] * sc))):
+            raise SystemExit("film %s: frames are %dx%d, out/%s.png at scale %g is %dx%d" % (rel, w, h, self.bname, sc, ren.shape[1] * sc, ren.shape[0] * sc))
+        # the edges fade out over feather of the frame's height (smoothstep), so no rectangle shows
+        fe = max(1.0, feather * h)
+        ex = np.clip(np.minimum(np.arange(w) + 0.5, w - 0.5 - np.arange(w)) / fe, 0, 1)
+        ey = np.clip(np.minimum(np.arange(h) + 0.5, h - 0.5 - np.arange(h)) / fe, 0, 1)
+        m = np.minimum(ey[:, None], ex[None, :]).astype(np.float32)
+        return {"files": files, "n": n, "bg": bg, "scale": sc, "size": (w, h), "edge": m * m * (3 - 2 * m), "dir": rel, "meta": meta}
+
     def setup_film(self):
         f = self.r.get("film")
         self.film = None
         if not f:
             return
-        d = os.path.join(HERE, f["frames"])
-        meta = load(os.path.join(d, "meta.json"))
-        n = int(meta["frames"] if isinstance(meta.get("frames"), int) else meta["frame_count"])
-        bg = meta.get("background", "white").split()[0]      # "alpha (transparent; ...)" reads as alpha
-        if bg not in ("white", "alpha"):
-            raise SystemExit("film %s: background %r is neither white nor alpha" % (f["frames"], bg))
-        files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
-        missing = [p for p in files if not os.path.exists(p)]
-        if missing:
-            raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (f["frames"], len(missing), n, missing[0]))
-        ren = cv2.imread(os.path.join(HERE, "out", self.bname + ".png"), cv2.IMREAD_UNCHANGED)
-        first = cv2.imread(files[0], cv2.IMREAD_UNCHANGED)
-        if first.shape[:2] != ren.shape[:2]:
-            raise SystemExit("film %s: frames are %dx%d, out/%s.png is %dx%d" % (f["frames"], first.shape[1], first.shape[0], self.bname, ren.shape[1], ren.shape[0]))
-        h, w = first.shape[:2]
-        # the edges fade out over feather of the frame's height (smoothstep), so no rectangle shows
-        fe = max(1.0, f.get("feather", 0.04) * h)
-        ex = np.clip(np.minimum(np.arange(w) + 0.5, w - 0.5 - np.arange(w)) / fe, 0, 1)
-        ey = np.clip(np.minimum(np.arange(h) + 0.5, h - 0.5 - np.arange(h)) / fe, 0, 1)
-        m = np.minimum(ey[:, None], ex[None, :]).astype(np.float32)
-        self.film = {"files": files, "n": n, "bg": bg, "start": f["start"], "beats": f["beats"], "dir": f["frames"],
-                     "edge": m * m * (3 - 2 * m), "meta": meta}
-        # the building frame's pixels onto the master frame: the hero's own transform
-        self.film_A = np.array([[self.k, 0, self.box_ox], [0, self.k, self.box_oy]])
+        wide = self.film_set(f["frames"], f.get("feather", 0.04))
+        close = self.film_set(f["frames_close"], f.get("feather", 0.04)) if f.get("frames_close") else wide
+        if close["n"] != wide["n"]:
+            raise SystemExit("film: %s has %d frames, %s has %d" % (wide["dir"], wide["n"], close["dir"], close["n"]))
+        n = wide["n"]
+        pins = f.get("timeline") or [[f["start"], 0], [f["start"] + f["beats"], n - 1]]
+        if any(b1 <= b0 or v1 < v0 for (b0, v0), (b1, v1) in zip(pins, pins[1:])) or pins[0][1] != 0 or pins[-1][1] != n - 1:
+            raise SystemExit("film timeline: beats must rise, frames must not fall, from frame 0 to frame %d" % (n - 1))
+        self.film = {"wide": wide, "close": close, "n": n, "pins": pins, "steps": f.get("steps", []),
+                     "step_mix": f.get("step_mix", 6), "dir": wide["dir"], "meta": wide["meta"]}
+        if close is not wide:
+            self.film["close_dir"] = close["dir"]
 
-    def film_index(self, bt, t):
-        """Which film frame shows at film time t (s)."""
+    def film_frame(self, bt, i):
+        """Which film frame shows on reel frame i: an index, or (a, b, w) across a listed step, where the
+        two real neighbouring frames cross-dissolve over step_mix reel frames (w of b, eased)."""
         f = self.film
-        ts, te = self.at_beat(bt, f["start"]), self.at_beat(bt, f["start"] + f["beats"])
-        if t <= ts:
-            return 0
-        return int(min(f["n"] - 1, round((t - ts) / (te - ts) * (f["n"] - 1))))
+        fx = [round(self.at_beat(bt, b) * self.fps) for b, _ in f["pins"]]
+        fv = [v for _, v in f["pins"]]
+        p = float(np.interp(i, fx, fv))
+        M = f["step_mix"]
+        for st in f["steps"]:
+            c = float(np.interp(st - 0.5, fv, fx))            # the reel frame where the step falls
+            if abs(i - c) < M / 2:
+                u = (i - c) / M + 0.5
+                return (st - 1, st, round(u * u * (3 - 2 * u), 3))
+        return int(min(f["n"] - 1, max(0, round(p))))
 
-    def lay_film(self, canvas, idx):
-        f = self.film
-        im = cv2.imread(f["files"][idx], cv2.IMREAD_UNCHANGED)
-        flag = cv2.INTER_CUBIC if self.k > 1 else cv2.INTER_AREA
-        if f["bg"] == "white":
+    def film_transform(self, view):
+        """(frame set, scale, x offset, y offset): film frame px to master px. No view: the hero's own
+        transform; a view (cx, cy, w in shares of the film frame): that crop filling the frame's width."""
+        if view is None:
+            s = self.film["wide"]
+            q = self.k / s["scale"]
+            return s, q, self.box_ox, self.box_oy
+        s = self.film["close"]
+        fw, fh = s["size"]
+        cx, cy, w = view
+        q = self.W / (w * fw)
+        return s, q, self.W / 2 - q * cx * fw, self.H / 2 - q * cy * fh
+
+    def lay_film(self, canvas, idx, view=None):
+        s, q, tx, ty = self.film_transform(view)
+        fw, fh = s["size"]
+        # only the part of the film frame that lands on the canvas, with a margin for the filter
+        x0 = max(0, int(np.floor(-tx / q)) - 4); y0 = max(0, int(np.floor(-ty / q)) - 4)
+        x1 = min(fw, int(np.ceil((self.W - tx) / q)) + 4); y1 = min(fh, int(np.ceil((self.H - ty) / q)) + 4)
+        edge = s["edge"][y0:y1, x0:x1]
+        if isinstance(idx, tuple):                           # across a step: the two real frames mixed
+            ia, ib, w = idx
+            A_ = cv2.imread(s["files"][ia], cv2.IMREAD_UNCHANGED)[y0:y1, x0:x1].astype(np.float32)
+            B_ = cv2.imread(s["files"][ib], cv2.IMREAD_UNCHANGED)[y0:y1, x0:x1].astype(np.float32)
+            if A_.shape[2] == 4:                             # premultiplied, so a leaf in one frame only fades
+                for X in (A_, B_):
+                    X[..., :3] *= X[..., 3:4] / 255
+                im = A_ * (1 - w) + B_ * w
+                im[..., :3] /= np.maximum(im[..., 3:4], 1e-3) / 255
+                im = np.clip(im, 0, 255)
+            else:
+                im = A_ * (1 - w) + B_ * w
+            del A_, B_
+        else:
+            im = cv2.imread(s["files"][idx], cv2.IMREAD_UNCHANGED)[y0:y1, x0:x1]
+        A = np.array([[q, 0, tx + q * x0], [0, q, ty + q * y0]])
+        flag = cv2.INTER_CUBIC if q > 1 else cv2.INTER_LINEAR
+        if s["bg"] == "white":
             if im.ndim == 3 and im.shape[2] == 4:
                 a = im[..., 3:4].astype(np.float32) / 255
                 im = im[..., :3].astype(np.float32) * a + 255 * (1 - a)
-            mul = 1 - (1 - im[..., :3].astype(np.float32) / 255) * f["edge"][..., None]
-            mul = cv2.warpAffine(mul, self.film_A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(1, 1, 1))
+            mul = 1 - (1 - im[..., :3].astype(np.float32) / 255) * edge[..., None]
+            mul = cv2.warpAffine(mul, A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(1, 1, 1))
             canvas *= np.clip(mul, 0, 1)
         else:
             if im.ndim == 2 or im.shape[2] != 4:
-                raise SystemExit("film %s: background alpha but frame %d has no alpha" % (f["dir"], idx))
-            a = im[..., 3].astype(np.float32) / 255 * f["edge"]
-            pm = np.dstack([im[..., :3].astype(np.float32) * a[..., None], a])   # premultiplied, so no dark fringe
-            pm = cv2.warpAffine(pm, self.film_A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+                raise SystemExit("film %s: background alpha but frame %d has no alpha" % (s["dir"], idx))
+            a = im[..., 3].astype(np.float32) / 255 * edge
+            pm = np.dstack([im[..., :3].astype(np.float32) * a[..., None], a])   # premultiplied, so no fringe
+            del im
+            pm = cv2.warpAffine(pm, A, (self.W, self.H), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
             a = np.clip(pm[..., 3:4], 0, 1)
             canvas *= 1 - a
             canvas += np.clip(pm[..., :3], 0, 255)
@@ -276,6 +339,8 @@ class Garden:
         R = cv2.getRotationMatrix2D((0, 0), g.get("turn", 0.0), S / r)
         M = np.array([[1, 0, W / 2], [0, 1, H / 2], [0, 0, 1]]) @ np.vstack([R, [0, 0, 1]]) @ np.array([[1, 0, -cx * r], [0, 1, -cy * r], [0, 0, 1]])
         out = cv2.warpAffine(im, M[:2], (W, H), flags=cv2.INTER_CUBIC if S >= 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        if "gain" in g:                                      # opt-in: the photograph darkened (or lightened) evenly
+            out = np.clip(out.astype(np.float32) * g["gain"], 0, 255).astype(np.uint8)
         self.grounds[key] = out
         self.ground_info[key] = {"photo": os.path.relpath(path, HERE).replace("\\", "/"), "frame_px_per_photo_px": S / self.F,
                                  "focus_used": [cx / w, cy / h], "size": [w, h]}
@@ -392,11 +457,13 @@ class Garden:
             rng = np.random.default_rng(zlib.crc32(c["id"].encode()))
             n = cv2.GaussianBlur(rng.standard_normal(shape.shape).astype(np.float32), (0, 0), 4 * self.F)
             n /= np.abs(n).max() + 1e-6
-            paper = np.clip(m * (1 + 0.3 * n) - d + 0.5, 0, 1)
+            paper = np.clip(m * (1 + 0.3 * n) - d + 0.5, 0, 1) if m > 0 else shape   # margin 0: the shape alone
             H, W = shape.shape
             x, y = c["at"][0] * self.W - W / 2, c["at"][1] * self.H - H / 2
             fill = c.get("fill", "ink")
-            if fill != "ink":                                    # the ground's own pixels where the card lies
+            if isinstance(fill, list):                           # opt-in: one flat colour, RGB
+                ink = np.empty_like(ink); ink[:] = np.array(fill[::-1], np.float32)
+            elif fill != "ink":                                  # the ground's own pixels where the card lies
                 g = self.ground(fill)
                 xi, yi = int(round(x)), int(round(y))
                 if xi < 0 or yi < 0 or xi + W > self.W or yi + H > self.H:
@@ -450,12 +517,15 @@ class Garden:
         keys = []
         for i in range(nframes):
             ground, bower, placed, last_land = "paper", "hero", [], None
+            view = None
             prev_ground, last_f = "paper", None
             for e, f in zip(evs, frames):
                 if f > i:
                     break
                 if f != last_f:                              # the ground showing just before this beat
                     prev_ground, last_f = ground, f
+                if "view" in e:                              # the film seen whole, or a crop of it
+                    view = None if e["view"] in (None, "wide") else tuple(e["view"])
                 if "ground" in e:
                     ground = e["ground"]
                 if "bower" in e:
@@ -486,7 +556,7 @@ class Garden:
                     acc += ps["frames"]
             cyc = (i // self.boil_every) % 3 if self.boil else 0
             if bower == "film":
-                bower = ("film", self.film_index(bt, i / self.fps))
+                bower = ("film", self.film_frame(bt, i), view)
             keys.append((ground, bower, tuple(sorted(placed, key=order.index)), landing, cyc))
         return keys
 
@@ -515,7 +585,7 @@ class Garden:
             if layer[pid] == "back":
                 self.put(canvas, pid, landing, cyc, i)
         if bower[0] == "film":
-            self.lay_film(canvas, bower[1])
+            self.lay_film(canvas, bower[1], bower[2])
         else:
             over(canvas, self.bower(bower), self.bx, self.by)
         for i, pid in enumerate(placed):
