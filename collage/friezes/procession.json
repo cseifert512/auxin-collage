@@ -1,0 +1,19 @@
+{
+  "slides": 8,
+  "slide_px": [1080, 1350],
+  "master": 2,
+  "paper": [236, 233, 226],
+  "seed": 4,
+  "ground": 0.83,
+  "panels": [
+    {"recipe": "still-04", "x": 1.68, "height": 0.40, "dy": -0.035},
+    {"recipe": "still-03", "x": 0.66, "height": 0.45},
+    {"recipe": "still-08", "x": 3.62, "height": 0.44, "dy": -0.03},
+    {"recipe": "still-06", "x": 2.62, "height": 0.52, "without": ["birches", "pine"]},
+    {"recipe": "still-10", "x": 5.50, "height": 0.38, "flip": true},
+    {"recipe": "still-09", "x": 4.55, "height": 0.60},
+    {"recipe": "still-07", "x": 6.42, "height": 0.48},
+    {"recipe": "still-05", "x": 7.40, "height": 0.50}
+  ],
+  "items": []
+}
