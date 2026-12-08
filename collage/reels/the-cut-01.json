@@ -1,0 +1,71 @@
+{
+  "recipe": "still-01",
+  "song": "music/secret garden - echo angel.mp3",
+  "first_beat": 0,
+  "beats": 28,
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "boil": 1, "boil_every": 4,
+  "view": "table",
+  "table": {
+    "sheet": {"bower_width": 0.80, "centre": [0.48, 0.66]},
+    "border": 0.03,
+    "carry": {"turn": 2},
+    "prints": {
+      "paperbark": {"at": [0.46, 0.25], "turn": 1.5},
+      "pine":      {"at": [0.74, 0.12], "turn": -6},
+      "roses":     {"at": [0.33, 0.20], "turn": 5},
+      "aster":     {"at": [0.40, 0.385], "turn": -9},
+      "redshrub":  {"at": [0.80, 0.32], "turn": 4}
+    }
+  },
+  "lift": {"offset": [34, -48], "turn": 4,
+           "shadow": {"offset": [15, 21], "blur": 12.5, "strength": 0.18}},
+  "landing": [
+    {"frames": 2, "offset": [-10, -14], "turn": 3},
+    {"frames": 2, "offset": [3, 2], "turn": -1}
+  ],
+  "events": [
+    {"beat": 1,    "land": "building"},
+    {"beat": 1,    "print": "paperbark", "show": "whole"},
+    {"beat": 2,    "print": "paperbark", "show": "tear", "p": 0.25},
+    {"beat": 2.5,  "print": "paperbark", "show": "tear", "p": 0.5},
+    {"beat": 3,    "print": "paperbark", "show": "tear", "p": 0.75},
+    {"beat": 3.5,  "print": "paperbark", "show": "tear", "p": 1.0},
+    {"beat": 4,    "print": "paperbark", "show": "lifted"},
+    {"beat": 4.5,  "carry": "paperbark", "p": 0.5},
+    {"beat": 5,    "land": "paperbark"},
+
+    {"beat": 6,    "print": "pine", "show": "whole"},
+    {"beat": 7,    "print": "pine", "show": "tear", "p": 0.5},
+    {"beat": 7.5,  "print": "pine", "show": "tear", "p": 1.0},
+    {"beat": 8,    "print": "pine", "show": "lifted"},
+    {"beat": 8.5,  "carry": "pine", "p": 0.5},
+    {"beat": 9,    "land": "pine"},
+
+    {"beat": 10,   "print": "roses", "show": "whole"},
+    {"beat": 11,   "print": "roses", "show": "tear", "p": 0.5},
+    {"beat": 11.5, "print": "roses", "show": "tear", "p": 1.0},
+    {"beat": 12,   "print": "roses", "show": "lifted"},
+    {"beat": 12.5, "carry": "roses", "p": 0.5},
+    {"beat": 13,   "land": "roses"},
+
+    {"beat": 14,   "print": "aster", "show": "whole"},
+    {"beat": 14.5, "print": "aster", "show": "tear", "p": 1.0},
+    {"beat": 15,   "print": "aster", "show": "lifted"},
+    {"beat": 15.5, "carry": "aster", "p": 0.5},
+    {"beat": 16,   "land": "aster"},
+
+    {"beat": 17,   "print": "redshrub", "show": "whole"},
+    {"beat": 17.5, "print": "redshrub", "show": "tear", "p": 1.0},
+    {"beat": 18,   "print": "redshrub", "show": "lifted"},
+    {"beat": 18.5, "carry": "redshrub", "p": 0.5},
+    {"beat": 19,   "land": "redshrub"},
+
+    {"beat": 21,   "detail": {"at": [0.47, 0.65], "zoom": 2.0}},
+    {"beat": 22,   "detail": {"at": [0.73, 0.69], "zoom": 2.0}},
+    {"beat": 23,   "detail": {"at": [0.33, 0.68], "zoom": 2.0}},
+    {"beat": 24,   "detail": {"at": [0.60, 0.62], "zoom": 2.0}},
+    {"beat": 25,   "table": true}
+  ]
+}

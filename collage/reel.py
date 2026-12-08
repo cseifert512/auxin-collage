@@ -4,7 +4,7 @@ again until a still (recipes/<name>.json) is complete. Every frame is a composed
 photographs, torn paper, the paper ground and compose.over's paper shadow. Nothing moves between
 drawings: pictures change by hard cuts on beats and half-beats, plus a slight paper "boil".
 
-Usage: python -P reel.py reels/<name>.json [--keys]
+Usage: python -P reel.py reels/<name>.json [--keys]   (two views, below; or one table view, further down)
   ->  out/reels/<name>/<name>.mp4 (silent), <name>-with-song.mp4, contact.jpg (a tile per half-beat),
       contact-beats.jpg (a tile per beat), poster.jpg (the finished sheet), frames/ (the key drawings,
       named by beat), credits.json and caption-credits.txt.
@@ -55,7 +55,42 @@ top), lifted (the piece raised off the print, a torn hole where it was), gone (t
 Photographs: library/<asset>.json's licence names a Wikimedia Commons file; the photograph is the one in
 photos/commons/ whose sidecar .json names the same file. The scale the cut-out was made at is found by
 comparing its plant pixels with the photograph (long side 3072, 2048 or as stored); failing that, by
-template matching. Bower's own photographs are not here, so those pieces have no photo shots.
+template matching. Bower's own photographs are not here, so those pieces have no photo shots in the
+two-view film.
+
+The table view ("view": "table"; reels/the-cut-01.json): one fixed overhead view of a paper table for the
+whole film. The collage is built on the lower part; the prints its pieces are torn from pile up above,
+each keeping its hole. Everything lies at one scale: a piece inside its print is the size it has in the
+collage. Recipe keys, beside recipe, song, frame, fps, master, paper, boil, lift and landing as above:
+  "view": "table",
+  "table": {
+    "sheet": {"bower_width": 0.84, "centre": [0.50, 0.66]},
+        # the Bower's inked width as a share of the frame width, and where the middle of its inked box
+        # goes (shares of the frame): this fixes the one scale of the table
+    "border": 0.03,                     # a print's white border, as a share of its photograph's short side
+    "carry": {"turn": 2},               # the turn of a carried piece at its far end, degrees
+    "prints": {"paperbark": {"at": [0.47, 0.25], "turn": 1.5}, ...}
+        # where each print's photograph has its middle (shares of the frame), and its turn in degrees;
+        # prints lie in the order they first appear, each on top of the earlier ones
+  },
+  "events": [
+    {"beat": 1, "print": "paperbark", "show": "whole"},      # the print appears on the pile
+    {"beat": 2, "print": "paperbark", "show": "tear", "p": 0.25},   # the tear has run this far round
+    {"beat": 4, "print": "paperbark", "show": "lifted"},     # the piece held above its hole
+    {"beat": 4.5, "carry": "paperbark", "p": 0.5},           # held part-way to its place: one drawing
+    {"beat": 5, "land": "paperbark"},                        # lands, in its recipe layer
+    {"beat": 10, "hold": "building"}, {"beat": 11, "land": "building"},   # the Bower held, then down
+    {"beat": 25, "detail": {"at": [0.47, 0.60], "zoom": 2.0}},   # a close view of the table, redrawn
+        # from the sources at the needed size (not capped: the run prints how far each source is enlarged)
+    {"beat": 29, "table": true}                              # back to the whole table
+  ]
+}
+A print is its photograph with a white border and over()'s contact shadow; a hole in it is a real hole
+showing whatever lies beneath, with a torn white rim. Bower's own photographs are 800 px previews
+cropped from library/<asset>-check.jpg into photos/bower-preview/ (made on first use, with a sidecar
+.json holding the credit, licence and registration). The cutter's yellow click dots on those previews
+are covered by laying the cut-out's own plant pixels over the preview in registration wherever a print
+is drawn; nothing is painted. The piece lifted out of a print is the collage's own piece.
 """
 import json, os, subprocess, sys, time, zlib
 from urllib.parse import unquote
@@ -63,10 +98,11 @@ import numpy as np, cv2
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from compose import over, paper_ground
-from frieze import building, recipe_pieces, ink_box, peak_mb, write_credits, load
+from frieze import building, recipe_pieces, ink_box, peak_mb, write_credits, load, OWN
 
 PAPER = np.array([232, 238, 241], np.float32)   # cutout.compose's margin paper, BGR
 COMMONS = os.path.join(HERE, "photos", "commons")
+PREVIEWS = os.path.join(HERE, "photos", "bower-preview")
 
 # ---------------------------------------------------------------- the photographs
 
@@ -82,6 +118,8 @@ def commons_file(licence):
     return unquote(licence[i + 11:].split()[0]).replace(" ", "_").strip().lower()
 
 def photo_index():
+    """Photographs on this machine: Commons files by their normalised file name, and the 800 px previews
+    of Bower's own photographs (photos/bower-preview/) as "bower:<source>"."""
     idx = {}
     for f in os.listdir(COMMONS) if os.path.isdir(COMMONS) else []:
         if f.endswith(".json") and f != "index.json":
@@ -93,7 +131,64 @@ def photo_index():
                     continue
                 if key:
                     idx[key] = jpg
+    for f in os.listdir(PREVIEWS) if os.path.isdir(PREVIEWS) else []:
+        jpg = os.path.join(PREVIEWS, f[:-5] + ".jpg")
+        if f.endswith(".json") and os.path.exists(jpg):
+            try:
+                idx["bower:" + load(os.path.join(PREVIEWS, f))["source"]] = jpg
+            except Exception:
+                continue
     return idx
+
+def bower_preview(asset):
+    """The preview of a Bower photograph a cut-out came from, made once from library/<asset>-check.jpg
+    (whose left third, 800 x 600, is the whole photograph with the cutter's yellow click dots), and its
+    registration: the frame size and box at which the cut-out's pixels lie in the photograph, found by
+    comparing the cut-out's interior plant pixels with the preview enlarged (both blurred 2.5 px, since
+    the preview is 2.5 times coarser). Returns (path, sidecar dict) or None if there is no check image."""
+    meta = load(os.path.join(HERE, "library", asset + ".json"))
+    jpg = os.path.join(PREVIEWS, os.path.splitext(meta["source"])[0] + ".jpg")
+    side = jpg[:-4] + ".json"
+    if os.path.exists(jpg) and os.path.exists(side):
+        sc = load(side)
+        if sc.get("asset") == asset and "registration" in sc:
+            return jpg, sc
+    chk = os.path.join(HERE, "library", asset + "-check.jpg")
+    if not os.path.exists(chk):
+        return None
+    c = cv2.imread(chk)
+    ph = c.shape[0]
+    prev = c[:, :c.shape[1] // 3]
+    os.makedirs(PREVIEWS, exist_ok=True)
+    cv2.imwrite(jpg, prev, [cv2.IMWRITE_JPEG_QUALITY, 97])
+    prev = cv2.imread(jpg)                               # register against what is stored
+    cut = cv2.imread(os.path.join(HERE, "library", asset + ".png"), cv2.IMREAD_UNCHANGED)
+    x, y, w, h = meta["box_px"]
+    inner = interior(cut)
+    sc_ = cv2.GaussianBlur(cut[..., :3].astype(np.float32), (0, 0), 2.5)
+    aspect = prev.shape[0] / prev.shape[1]
+    L0 = 1 << int(np.ceil(np.log2(max(x + w, (y + h) / aspect))))    # 2048 when the box fills most of the frame
+    tried = []
+    for L in list(range(L0 - 4, L0 + 5)) + [x + w + 4]:
+        Hh = round(L * aspect)
+        img = cv2.GaussianBlur(cv2.resize(prev, (L, Hh), interpolation=cv2.INTER_CUBIC).astype(np.float32), (0, 0), 2.5)
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                xx, yy = x + dx, y + dy
+                if xx < 0 or yy < 0 or yy + h > Hh or xx + w > L:
+                    continue
+                e = float(np.abs(img[yy:yy + h, xx:xx + w] - sc_).mean(-1)[inner].mean())
+                tried.append((e, L, Hh, xx, yy))
+    e, L, Hh, bx, by = min(tried)
+    sc = {"asset": asset, "source": meta["source"], "credit": meta["credit"], "licence": meta["licence"],
+          "note": "800 px preview of Bower's own photograph, cropped from library/%s-check.jpg (the original "
+                  "is not on this machine); it carries the cutter's yellow click dots, which reel.py covers "
+                  "with the cut-out's own pixels whenever it draws the print" % asset,
+          "points": meta.get("points", []),
+          "registration": {"frame": [L, Hh], "box": [bx, by, w, h], "err": round(e, 3),
+                           "how": "preview enlarged to frame, cut-out interior pixels compared at box_px +-2 px"}}
+    json.dump(sc, open(side, "w", encoding="utf8"), indent=2)
+    return jpg, sc
 
 def reduce_to(img, long_side):
     """As cutout.load: shrink so the long side is at most long_side (never enlarge)."""
@@ -625,6 +720,392 @@ class Reel:
         out = cv2.resize(c.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_AREA)
         return out
 
+class TableReel(Reel):
+    """The table view ("view": "table"): one fixed overhead view of a paper table for the whole film. The
+    collage is built on the lower part; the photographs its pieces are torn from pile up above it, each
+    left with its hole. Everything lies at one scale: a piece in its print is the size it has in the
+    collage. See "table" in the module notes."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        t = self.r.get("table", {})
+        self.tp = t.get("prints", {})
+        self.border = t.get("border", 0.03)
+        self.prints, self.srcs, self.src_order = {}, {}, []
+        self.held_cache = {}
+
+    def setup_sheet(self):
+        rec = self.rec
+        self.cuts = []
+        for v in range(3):
+            cut, box = building(rec["building"], rec.get("margin", 6), rec.get("seed", 4) + 101 * v)
+            self.cuts.append(cut)
+        x0, x1, y0, y1 = ink_box(rec["building"])
+        self.bh = y1 - y0
+        sh = self.r.get("table", {}).get("sheet", {})
+        self.k = sh.get("bower_width", 0.84) * self.W / (x1 - x0 + 1)
+        cx, cy = sh.get("centre", [0.50, 0.66])
+        self.ox = cx * self.W - self.k * (x0 + x1 + 1) / 2
+        self.oy = cy * self.H - self.k * (y0 + y1 + 1) / 2
+        self.views = {}
+        self.bid = rec["building"]
+        # every piece's box at the table scale, for reporting what a close view shows
+        self.boxes = {}
+        for pc in recipe_pieces(rec, self.cuts[0], self.k, self.ox, self.oy):
+            h, w = pc["rgba"].shape[:2]
+            self.boxes[self.pid(pc)] = (pc["x"], pc["y"], pc["x"] + w, pc["y"] + h)
+
+    def item_of(self, asset):
+        return next(it for it in self.rec["items"] if it["asset"] == asset)
+
+    # -- the prints
+    def print_of(self, asset):
+        """Everything one print needs, made once: its source picture at cut-out resolution with a white
+        border (the preview enlarged, the cut-out's own plant pixels laid over it in registration), the
+        cut-out's masks there, and where the print lies on the table."""
+        if asset in self.prints:
+            return self.prints[asset]
+        meta = load(os.path.join(HERE, "library", asset + ".json"))
+        cut = cv2.imread(os.path.join(HERE, "library", asset + ".png"), cv2.IMREAD_UNCHANGED)
+        it = self.item_of(asset)
+        if it.get("rot") or it.get("flip"):
+            print("note: %s is turned or flipped in the recipe; its print shows it unturned" % asset)
+        if meta["licence"] == OWN:
+            pv = bower_preview(asset)
+            if pv is None:
+                raise SystemExit("%s: no library/%s-check.jpg to take its photograph from" % (asset, asset))
+            path, sc = pv
+            rg = sc["registration"]
+            fw, fh = rg["frame"]
+            bx, by, bw, bh = rg["box"]
+            frame = cv2.resize(cv2.imread(path), (fw, fh), interpolation=cv2.INTER_CUBIC)
+            self.match_rows.append((asset, os.path.basename(path), "%dx%d" % (fw, fh), "%.2f" % rg["err"], "800 px preview, box %d,%d" % (bx, by)))
+            points = sc.get("points", [])
+        else:
+            m = self.match(asset)
+            if m is None:
+                raise SystemExit("%s: no photograph found for its print" % asset)
+            path = m["path"]
+            frame = reduce_to(imread_any(path), m["long"])
+            fh, fw = frame.shape[:2]
+            bx, by, bw, bh = m["box"]
+            points = []
+        F = self.F
+        s = it.get("height", 0.4) * self.bh * self.k / cut.shape[0]   # cut-out px -> master px, as piece()
+        B = int(round(self.border * min(fw, fh)))
+        a8 = cut[..., 3]
+        rgb = cut[..., :3].astype(np.float32)
+        # the cut-out's own photograph pixels: inside the piece and not its margin paper; specks of light
+        # inside the plant that look like paper are the photograph's too
+        solid = a8 == 255
+        paperish = np.abs(rgb - PAPER).max(-1) <= 22
+        plant = solid & ~paperish
+        n, lab, st, _ = cv2.connectedComponentsWithStats((solid & paperish).astype(np.uint8), connectivity=8)
+        small = st[:, 4] < 60; small[0] = False
+        plant |= small[lab]
+        plant = cv2.erode(plant.astype(np.uint8), np.ones((3, 3), np.uint8))
+        soft = cv2.GaussianBlur(plant.astype(np.float32), (0, 0), 0.8) * solid
+        # the source: border, then the photograph, then the plant over it
+        Hs, Ws = fh + 2 * B, fw + 2 * B
+        src = np.empty((Hs, Ws, 4), np.uint8)
+        src[..., :3] = np.clip(np.array([238, 242, 244], np.float32) + grain(Hs, Ws, zlib.crc32(asset.encode()) + 11, 2.5), 0, 255).astype(np.uint8)
+        src[..., 3] = 255
+        X0, Y0 = bx + B, by + B
+        src[B:B + fh, B:B + fw, :3] = frame
+        reg = src[Y0:Y0 + bh, X0:X0 + bw, :3].astype(np.float32)
+        s3 = soft[..., None]
+        src[Y0:Y0 + bh, X0:X0 + bw, :3] = np.clip(reg * (1 - s3) + rgb * s3, 0, 255).astype(np.uint8)
+        del frame, reg
+        # the hole the piece leaves: its whole shape; small gaps it encloses go with it
+        alpha = a8.astype(np.float32) / 255
+        n, lab, st, _ = cv2.connectedComponentsWithStats((alpha < 0.5).astype(np.uint8), connectivity=4)
+        for i in range(1, n):
+            x0, y0, ww, hh, area = st[i]
+            if x0 > 0 and y0 > 0 and x0 + ww < bw and y0 + hh < bh and area < 0.02 * bw * bh:
+                alpha[lab == i] = 1
+        # the tear runs round the plant from the top, clockwise
+        ys, xs = np.mgrid[0:bh, 0:bw].astype(np.float32)
+        wsum = soft.sum()
+        pcx, pcy = (soft * xs).sum() / wsum, (soft * ys).sum() / wsum
+        ang = (np.arctan2(xs - pcx, -(ys - pcy)) % (2 * np.pi)) / (2 * np.pi)
+        del xs, ys
+        tearm = (a8.astype(np.float32) / 255) * (1 - soft)
+        # the torn rim round the hole: 2 to 5 frame pixels at the table scale (here in cut-out pixels)
+        P = int(np.ceil(8 * F / s))
+        rx0, ry0, rx1, ry1 = max(0, X0 - P), max(0, Y0 - P), min(Ws, X0 + bw + P), min(Hs, Y0 + bh + P)
+        rh, rw = ry1 - ry0, rx1 - rx0
+        hole = np.zeros((rh, rw), np.float32)
+        hole[Y0 - ry0:Y0 - ry0 + bh, X0 - rx0:X0 - rx0 + bw] = alpha
+        rng = np.random.default_rng(zlib.crc32(asset.encode()))
+        lo = cv2.resize(rng.random((max(2, int(rh * s / 40)), max(2, int(rw * s / 40)))).astype(np.float32), (rw, rh), interpolation=cv2.INTER_CUBIC)
+        hi = cv2.GaussianBlur(cv2.resize(rng.random((max(2, int(rh * s)), max(2, int(rw * s)))).astype(np.float32), (rw, rh), interpolation=cv2.INTER_LINEAR), (0, 0), 1.0 / s)
+        dist = cv2.distanceTransform(1 - (hole > 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+        reach = (F * (2 + 3 * np.clip(lo, 0, 1)) + F * 1.2 * (hi - 0.5)) / s
+        rim = np.clip(reach - dist + 0.5, 0, 1) * (1 - hole)
+        rim = cv2.GaussianBlur(rim, (0, 0), max(0.6, 0.6 / s))
+        del lo, hi, dist, reach
+        # where the print lies: its photograph's middle at the given point of the frame, turned
+        pr = self.tp.get(asset, {})
+        px, py = pr.get("at", [0.5, 0.25])
+        turn = float(pr.get("turn", 0))
+        R2 = cv2.getRotationMatrix2D((0, 0), turn, s)
+        M = np.array([[1, 0, px * self.W], [0, 1, py * self.H], [0, 0, 1]]) @ np.vstack([R2, [0, 0, 1]]) @ \
+            np.array([[1, 0, -fw / 2], [0, 1, -fh / 2], [0, 0, 1]])          # photograph px -> master px
+        hole_c = M @ np.array([bx + bw / 2, by + bh / 2, 1])                   # the piece's middle on the table
+        self.prints[asset] = d = dict(path=path, s=s, B=B, fw=fw, fh=fh, box=(bx, by, bw, bh), src=src,
+                                      cut=cut, soft=soft, alpha=alpha, ang=ang, tearm=tearm,
+                                      rim=(rx0, ry0, rim), hole=(rx0, ry0, hole), M=M, turn=turn,
+                                      centre=(px * self.W, py * self.H), hole_c=hole_c[:2], points=points,
+                                      size=((fw + 2 * B) * s / F, (fh + 2 * B) * s / F))
+        return d
+
+    def print_state(self, asset, st):
+        """The print's source picture in a state: ("whole",), ("tear", p) or ("hole",)."""
+        d = self.print_of(asset)
+        if st[0] == "whole":
+            return d["src"]
+        out = d["src"].copy()
+        bx, by, bw, bh = d["box"]
+        X0, Y0 = bx + d["B"], by + d["B"]
+        if st[0] == "tear":
+            m = (d["tearm"] * (d["ang"] <= st[1]))[..., None]
+            reg = out[Y0:Y0 + bh, X0:X0 + bw, :3].astype(np.float32)
+            out[Y0:Y0 + bh, X0:X0 + bw, :3] = np.clip(reg * (1 - m) + d["cut"][..., :3] * m, 0, 255).astype(np.uint8)
+        else:
+            rx0, ry0, rim = d["rim"]
+            _, _, hole = d["hole"]
+            rh, rw = rim.shape
+            reg = out[ry0:ry0 + rh, rx0:rx0 + rw]
+            r3 = rim[..., None]
+            rimc = np.clip(np.array([236, 241, 243], np.float32) + grain(rh, rw, 5, 3), 0, 255)
+            reg[..., :3] = np.clip(reg[..., :3].astype(np.float32) * (1 - r3) + rimc * r3, 0, 255).astype(np.uint8)
+            reg[..., 3] = (reg[..., 3].astype(np.float32) * (1 - hole)).astype(np.uint8)
+        return out
+
+    def print_src(self, asset, st, S):
+        """The state's source reduced towards drawing scale S (never enlarged), and the ratio used."""
+        key = (asset, st, round(S, 5))
+        if key in self.srcs:
+            return self.srcs[key]
+        full = self.print_state(asset, st)
+        r = min(1.0, S)
+        img = cv2.resize(full, None, fx=r, fy=r, interpolation=cv2.INTER_AREA) if r < 1 else full
+        self.srcs[key] = (img, r)
+        self.src_order.append(key)
+        while len(self.src_order) > 16:
+            self.srcs.pop(self.src_order.pop(0), None)
+        return img, r
+
+    def print_matrix(self, asset, Z, v):
+        """Photograph px -> master px for the print in boil drawing v (0: exactly in place) under view Z."""
+        d = self.print_of(asset)
+        M = d["M"]
+        if v:
+            rng = np.random.default_rng(zlib.crc32(("print:%s:%d" % (asset, v)).encode()) + self.r.get("seed", 4))
+            jx, jy = rng.uniform(-1, 1, 2) * self.F
+            rot = rng.uniform(-0.25, 0.25)
+            cx, cy = d["centre"]
+            Bv = np.vstack([cv2.getRotationMatrix2D((cx, cy), rot, 1), [0, 0, 1]])
+            Bv[0, 2] += jx; Bv[1, 2] += jy
+            M = Bv @ M
+        return Z @ M
+
+    def draw_print(self, canvas, asset, st, Z, v):
+        d = self.print_of(asset)
+        z = Z[0, 0]
+        img, r = self.print_src(asset, st, d["s"] * z)
+        B = d["B"]
+        A = self.print_matrix(asset, Z, v) @ np.array([[1, 0, -B], [0, 1, -B], [0, 0, 1]]) @ np.diag([1 / r, 1 / r, 1])
+        h, w = img.shape[:2]
+        cs = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], np.float64) @ A.T
+        x0, y0 = np.floor(cs[:, :2].min(0)).astype(int) - 24
+        x1, y1 = np.ceil(cs[:, :2].max(0)).astype(int) + 24
+        H, W = canvas.shape[:2]
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+        if x0 >= x1 or y0 >= y1:
+            return
+        A2 = A[:2].copy(); A2[0, 2] -= x0; A2[1, 2] -= y0
+        flag = cv2.INTER_CUBIC if d["s"] * z > 1 else cv2.INTER_LINEAR
+        layer = cv2.warpAffine(img, A2, (x1 - x0, y1 - y0), flags=flag, borderMode=cv2.BORDER_REPLICATE)
+        layer[..., 3] = cv2.warpAffine(img[..., 3], A2, (x1 - x0, y1 - y0), flags=flag, borderValue=0)
+        over(canvas, layer, x0, y0)
+
+    # -- the held pieces
+    def base_piece(self, label):
+        for lb, asset, layer, vs in self.view(self.k, self.ox, self.oy):
+            if lb == label:
+                return vs[0]
+        raise KeyError(label)
+
+    def held_pose(self, held):
+        """(rgba, centre x, centre y, turn) of a piece held off the table."""
+        lf = self.r.get("lift", {})
+        off = np.array(lf.get("offset", [18, -26]), np.float64) * self.F
+        lt = lf.get("turn", 2.5)
+        kind, label = held[0], held[1]
+        rgba, x, y = self.base_piece(label)
+        h, w = rgba.shape[:2]
+        at = np.array([x + w / 2, y + h / 2])
+        if label == self.bid:
+            return rgba, *(at + off), lt
+        d = self.print_of(label.split("#")[0])
+        if kind == "lift":
+            return rgba, *(d["hole_c"] + off), d["turn"] + lt
+        p = held[2]
+        ct = self.r.get("table", {}).get("carry", {}).get("turn", 2)
+        c = (1 - p) * d["hole_c"] + p * at + off
+        return rgba, *c, (1 - p) * (d["turn"] + lt) + p * ct
+
+    def draw_held(self, canvas, held):
+        rgba, cx, cy, deg = self.held_pose(held)
+        h, w = rgba.shape[:2]
+        a, x, y = turned(rgba, deg, cx - w / 2, cy - h / 2)
+        sd = self.r.get("lift", {}).get("shadow")
+        if sd:
+            held_shadow(canvas, a, x, y, sd.get("offset", [15, 21]), sd.get("blur", 12.5), sd.get("strength", 0.18))
+            over(canvas, a, int(round(x)), int(round(y)), shadow=False)
+        else:
+            over(canvas, a, int(round(x)), int(round(y)))
+
+    # -- the table
+    def zoom_of(self, d):
+        """The view matrix of a close view: the point "at" (shares of the frame) to the middle, zoom z."""
+        z = d.get("zoom", 2.0)
+        ax, ay = d["at"]
+        return np.array([[z, 0, self.W / 2 - z * ax * self.W], [0, z, self.H / 2 - z * ay * self.H], [0, 0, 1]], np.float64)
+
+    def table(self, pile, held, landed, landing, cycle, Z=None):
+        Z = np.eye(3) if Z is None else Z
+        boil = cycle is not None and self.boil
+        canvas = self.ground.copy()
+        for i, (asset, st) in enumerate(pile):
+            self.draw_print(canvas, asset, st, Z, (cycle + i) % 3 if boil else 0)
+        z = Z[0, 0]
+        k, ox, oy = self.k * z, Z[0, 2] + z * self.ox, Z[1, 2] + z * self.oy
+        for i, (label, asset, layer, vs) in enumerate(self.view(k, ox, oy)):
+            if label not in landed and (not landing or landing[0] != label):
+                continue
+            if landing and label == landing[0]:
+                pose = self.r.get("landing", [])[landing[1]]
+                a, x, y = vs[0]
+                a, x, y = turned(a, pose["turn"], x + pose["offset"][0] * self.F, y + pose["offset"][1] * self.F)
+            else:
+                a, x, y = vs[(cycle + i + len(pile)) % 3 if boil else 0]
+            over(canvas, a, int(round(x)), int(round(y)))
+        if held:
+            self.draw_held(canvas, held)
+        return canvas
+
+    # -- frames
+    def plan(self):
+        evs = sorted(self.r["events"], key=lambda e: e["beat"])
+        for e in evs:
+            e["frame"] = self.frame_of(e["beat"])
+            e["time"] = self.beat_time(e["beat"])
+        done = []
+        for e in evs:
+            for kk in ("land", "hold"):
+                if kk in e:
+                    want = e[kk]
+                    if want in ("building", self.bid):
+                        pick = self.bid
+                    elif want in self.ids.values() and want not in done:
+                        pick = want
+                    else:
+                        pick = next((v for v in self.ids.values() if v.split("#")[0] == want and v not in done), None)
+                    if pick is None:
+                        raise SystemExit("event at beat %g: no item %r left to %s" % (e["beat"], want, kk))
+                    e["piece"] = pick
+                    if kk == "land":
+                        done.append(pick)
+            if "print" in e:
+                self.print_of(e["print"])
+        poses = self.r.get("landing", [])
+        keys = []
+        j = -1
+        for i in range(self.nframes):
+            while j + 1 < len(evs) and evs[j + 1]["frame"] <= i:
+                j += 1
+            pile, held, landed, zoom = {}, None, [], None
+            for e in evs[:j + 1]:
+                zoom = None
+                if "print" in e:
+                    a, show = e["print"], e.get("show", "whole")
+                    st = ("whole",) if show == "whole" else ("tear", float(e.get("p", 1.0))) if show == "tear" else ("hole",)
+                    pile[a] = st                 # a print keeps its place in the pile
+                    held = ("lift", a) if show == "lifted" else None
+                elif "carry" in e:
+                    held = ("carry", e["carry"], float(e.get("p", 0.5)))
+                elif "hold" in e:
+                    held = ("lift", e["piece"])
+                elif "land" in e:
+                    held = None
+                    landed.append(e["piece"])
+                elif "detail" in e:
+                    zoom = evs.index(e)
+                elif "table" in e:
+                    pass
+            landing = None
+            e = evs[j] if j >= 0 else {}
+            if "land" in e:
+                n = i - e["frame"]; acc = 0
+                for pi, ps in enumerate(poses):
+                    if acc <= n < acc + ps["frames"]:
+                        landing = (e["piece"], pi)
+                    acc += ps["frames"]
+                if landing:
+                    landed = [x for x in landed if x != landing[0]]
+            cyc = (i // self.boil_every) % 3 if self.boil else 0
+            keys.append(("table", tuple(pile.items()), held, tuple(landed), landing, cyc, zoom))
+        return keys, evs
+
+    def draw(self, key):
+        _, pile, held, landed, landing, cyc, zoom = key
+        Z = self.zoom_of(self.evs[zoom]["detail"]) if zoom is not None else None
+        c = self.table(pile, held, set(landed), landing, cyc, Z)
+        np.clip(c, 0, 255, out=c)
+        return cv2.resize(c.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_AREA)
+
+    def poster(self, evs):
+        landed = {e["piece"] for e in evs if "land" in e}
+        pile = []
+        for e in evs:
+            if "print" in e and e["print"] not in [a for a, _ in pile]:
+                pile.append((e["print"], ("hole",)))
+        return self.table(tuple(pile), None, landed, None, None)
+
+    def desc(self, e):
+        if "print" in e:
+            sh = e.get("show", "whole")
+            return "print-%s-%s" % (e["print"], sh + ("%.2f" % e.get("p", 1.0) if sh == "tear" else ""))
+        if "carry" in e:
+            return "carry-%s" % e["carry"]
+        if "hold" in e:
+            return "hold-%s" % e["hold"]
+        if "land" in e:
+            return "land-%s" % e["piece"].replace("#", "-")
+        if "detail" in e:
+            return "detail-%d" % (1 + [x for x in self.evs if "detail" in x].index(e))
+        return "table"
+
+    def detail_report(self, e):
+        """How far a close view enlarges its sources: frame px per source px of the pieces it shows."""
+        Z = self.zoom_of(e["detail"])
+        z = Z[0, 0]
+        u0, v0 = (0 - Z[0, 2]) / z, (0 - Z[1, 2]) / z
+        u1, v1 = (self.W - Z[0, 2]) / z, (self.H - Z[1, 2]) / z
+        rows = []
+        for label, (x0, y0, x1, y1) in self.boxes.items():
+            if x1 < u0 or x0 > u1 or y1 < v0 or y0 > v1:
+                continue
+            if label == self.bid:
+                rows.append((label, self.k * z / self.F))
+            else:
+                a = label.split("#")[0]
+                nat = cv2.imread(os.path.join(HERE, "library", a + ".png"), cv2.IMREAD_UNCHANGED).shape[0]
+                rows.append((label, self.item_of(a).get("height", 0.4) * self.bh * self.k * z / nat / self.F))
+        return z, rows
+
 def label_tile(img, text, w):
     h = int(round(img.shape[0] * w / img.shape[1]))
     t = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
@@ -645,7 +1126,8 @@ def beat_name(b):
 
 def main(path, keys_only=False):
     t_start = time.time()
-    R = Reel(path)
+    table = load(path).get("view") == "table"
+    R = (TableReel if table else Reel)(path)
     keys, evs = R.plan()
     R.evs = evs
     out = os.path.join(HERE, "out", "reels", R.name)
@@ -654,18 +1136,29 @@ def main(path, keys_only=False):
     for f in os.listdir(fdir):
         os.remove(os.path.join(fdir, f))
 
-    print("match table (cut-out against its photograph; error = mean abs difference of interior plant pixels, both blurred 1.2 px, 0-255):")
-    print("  %-16s %-70s %-6s %-6s %s" % ("asset", "photo", "long", "error", "how"))
-    for row in R.match_rows:
-        print("  %-16s %-70s %-6s %-6s %s" % row)
-    print("sheet view: building frame x %.3f at master; collage box fitted" % R.k)
+    if table:
+        print("prints (cut-out against its photograph's preview; error = mean abs difference of interior plant pixels, both blurred 2.5 px, 0-255):")
+        for row in R.match_rows:
+            print("  %-12s %-34s %-10s %-6s %s" % row)
+        for a, d in R.prints.items():
+            print("  %-12s print %4.0f x %4.0f frame px (with border), %.4f frame px per cut-out px, turn %+.1f" % (
+                a, d["size"][0], d["size"][1], d["s"] / R.F, d["turn"]))
+        print("table: building frame x %.3f at master (Bower ink %.0f frame px wide)" % (R.k, R.k * (ink_box(R.bid)[1] - ink_box(R.bid)[0] + 1) / R.F))
+    else:
+      print("match table (cut-out against its photograph; error = mean abs difference of interior plant pixels, both blurred 1.2 px, 0-255):")
+      print("  %-16s %-70s %-6s %-6s %s" % ("asset", "photo", "long", "error", "how"))
+      for row in R.match_rows:
+          print("  %-16s %-70s %-6s %-6s %s" % row)
+      print("sheet view: building frame x %.3f at master; collage box fitted" % R.k)
 
     # key drawings: the first frame of each event, and each landing pose
     named = {}
     for e in evs:
         f = e["frame"]
         k = keys[f]
-        if k[0] == "photo":
+        if table:
+            desc = R.desc(e)
+        elif k[0] == "photo":
             desc = "photo-%s-%s" % (k[1], k[2] + ("%.2f" % k[3] if k[2] == "tear" else ""))
         elif k[0] == "detail":
             desc = "detail-%d" % (1 + [i for i, x in enumerate(evs) if "detail" in x].index(k[1]))
@@ -673,7 +1166,7 @@ def main(path, keys_only=False):
             desc = "land-%s" % e["piece"].replace("#", "-")
         else:
             desc = "sheet"
-        if "land" in e and k[0] == "sheet":
+        if "land" in e and k[0] in ("sheet", "table"):
             acc = 0
             for pi, ps in enumerate(R.r.get("landing", [])):
                 named.setdefault(keys[min(f + acc, R.nframes - 1)], "%s-%s-pose%d" % (beat_name(e["beat"]), desc, pi + 1))
@@ -691,7 +1184,11 @@ def main(path, keys_only=False):
               1000 * (e["frame"] / R.fps - e["time"]), json.dumps(what, ensure_ascii=False),
               "" if shown != "sheet" or "photo" not in e else "  (no photograph: sheet held)"))
     for e in evs:
-        if "detail" in e:
+        if "detail" in e and table:
+            z, rows = R.detail_report(e)
+            print("  detail at beat %.1f: zoom %.2f; frame px per source px: %s" % (e["beat"], z,
+                  ", ".join("%s %.2f" % rw for rw in sorted(rows, key=lambda t: -t[1]))))
+        elif "detail" in e:
             kd, ox, oy, z, capped = R.detail(e["detail"])
             print("  detail at beat %.1f: zoom %.2f (asked %.2f)%s" % (e["beat"], z, e["detail"].get("zoom", 2.0),
                   ", held to %s's own pixels" % capped if capped else ""))
@@ -707,7 +1204,7 @@ def main(path, keys_only=False):
         return img
 
     final_landed = tuple(e["piece"] for e in evs if "land" in e)
-    poster = cv2.resize(np.clip(R.sheet(set(final_landed), None, None), 0, 255).astype(np.uint8), (R.fw, R.fh), interpolation=cv2.INTER_AREA)
+    poster = cv2.resize(np.clip(R.poster(evs) if table else R.sheet(set(final_landed), None, None), 0, 255).astype(np.uint8), (R.fw, R.fh), interpolation=cv2.INTER_AREA)
     cv2.imwrite(os.path.join(out, "poster.jpg"), poster, [cv2.IMWRITE_JPEG_QUALITY, 95])
 
     if keys_only:
@@ -753,15 +1250,21 @@ def main(path, keys_only=False):
     # credits: the building, the pieces that land, the photographs that are shown
     marks = load(os.path.join(HERE, "out", R.rec["building"] + ".json"))
     plants = []
-    for a in dict.fromkeys(p.split("#")[0] for p in final_landed):
+    for a in dict.fromkeys(p.split("#")[0] for p in final_landed if p != R.rec["building"]):
         meta = load(os.path.join(HERE, "library", a + ".json"))
         plants.append({"asset": a, "source": meta["source"], "credit": meta["credit"], "licence": meta["licence"]})
-    shown = sorted({k[1] for k in distinct if k[0] == "photo"})
+    if table:
+        shown = list(dict.fromkeys(a for k in distinct for a, _ in k[1]))
+    else:
+        shown = sorted({k[1] for k in distinct if k[0] == "photo"})
     photos = []
     for a in shown:
         meta = load(os.path.join(HERE, "library", a + ".json"))
-        photos.append({"asset": a, "photo": os.path.relpath(R.matches[a]["path"], HERE).replace("\\", "/"),
-                       "credit": meta["credit"], "licence": meta["licence"]})
+        ph = R.prints[a]["path"] if table else R.matches[a]["path"]
+        row = {"asset": a, "photo": os.path.relpath(ph, HERE).replace("\\", "/"), "credit": meta["credit"], "licence": meta["licence"]}
+        if table and meta["licence"] == OWN:
+            row["note"] = "shown as an 800 px preview of Bower's own photograph"
+        photos.append(row)
     credits = {"film": R.name, "recipe": R.r["recipe"], "song": R.r["song"],
                "buildings": [{"building": R.rec["building"], "snapshot": marks["snapshot"], "variant": marks["variant"]}],
                "patches": load(os.path.join(HERE, "textures", "textures.json")),
@@ -772,7 +1275,7 @@ def main(path, keys_only=False):
     print("song: start the audio at %.3f s into %s" % (R.t0, os.path.basename(song)))
     print("film: %d frames at %d fps = %.3f s (beats %.3f s); %d distinct drawings; boil %s" % (
         R.nframes, R.fps, R.nframes / R.fps, R.length, len(distinct), ("every %d frames" % R.boil_every) if R.boil else "off"))
-    print("photo shots: %s" % (", ".join(shown) or "none"))
+    print("%s: %s" % ("prints" if table else "photo shots", ", ".join(shown) or "none"))
     print("time %.0f s, peak memory %s MB" % (time.time() - t_start, "%.0f" % pk if pk else "?"))
     print(out)
 
