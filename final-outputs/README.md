@@ -9,5 +9,6 @@ Newest at the bottom.
 |---|---|---|---|
 | <img src="01-the-garden/poster.jpg" width="120"> | [01 the garden](01-the-garden/the-garden.mp4?raw=true) · [x3](01-the-garden/the-garden-x3.mp4?raw=true) | 8 s | The loop: Bower locked mid-frame, a new close-up photograph behind it on every beat, plants landing on the half beats, then stripped back to the name. |
 | <img src="02-the-garden-hold/last-frame.png" width="120"> | [02 the garden, name held](02-the-garden-hold/the-garden-hold.mp4?raw=true) · [x3](02-the-garden-hold/the-garden-hold-x3.mp4?raw=true) | 9 s | The same loop with the "bower" screen held about a second longer. |
+| <img src="03-the-garden-grows/poster.jpg" width="120"> | [03 the garden grows](03-the-garden-grows/the-garden-grows.mp4?raw=true) · [x3](03-the-garden-grows/the-garden-grows-x3.mp4?raw=true) | 14 s | The same build, then the collage Bower turns into the real timber one, ten years of plants grow up it, the name comes in, and it fades back into the first frame. First pass: the leaves still thin and return with the seasons, and the second half is quiet. Variants follow. |
 
 Song: "secret garden" by echo angel. Photograph credits are in each folder's `credits.txt` and need to go in the caption when a reel is posted.
