@@ -36,6 +36,11 @@ A garden recipe (sizes "at frame scale" are pixels of the output frame, 1080 wid
       # cut-out's shape, with its torn white margin scaled up; drawn in this order within a layer
   "still": {"recipe": "still-01", "nudge": {"aster": [-0.04, 0.0]}},
       # a still's items placed against the Bower as compose.py places them; nudge in shares of the frame
+  "cards": [{"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.48, 0.73], "width": 0.6,
+             "margin": 7, "fill": "ink", "turn": 0, "layer": "front"}],
+      # a flat RGBA shape (a wordmark) cut from paper: at is its middle, width a share of the frame
+      # width, margin the white paper round it in frame px; fill "ink" (its own colour) or a ground key
+      # (that photograph's pixels where the card lies). It lands and clears by its id, like a plant
   "landing": [{"frames": 2, "offset": [-10, -14], "turn": 3}, {"frames": 2, "offset": [3, 2], "turn": -1}],
   "events": [
     {"beat": 1, "ground": "dandelion"},     # a ground key, or "paper"
@@ -89,6 +94,7 @@ class Garden:
         self.matches = load(MATCHES) if os.path.exists(MATCHES) else {}
         self.setup_bower()
         self.setup_still()
+        self.setup_cards()
 
     # -- time: one pass of the loop over beats k .. k + nbeats of the song
     def beat_times(self, p=0):
@@ -266,6 +272,46 @@ class Garden:
                 continue
             dx, dy = nud.get(pc["asset"], [0, 0])
             self.still[pc["asset"]] = (pc["rgba"], pc["x"] + dx * self.W, pc["y"] + dy * self.H, pc["layer"])
+
+    # -- cards: a flat shape, such as a wordmark, as a paper cut-out
+    def setup_cards(self):
+        """Each card is an RGBA picture's shape cut from paper, inside a white paper margin: filled with its
+        own colour ("ink") or with a ground photograph's pixels exactly where the card lies. It lands and
+        clears like a plant."""
+        self.cards = set()
+        for c in self.r.get("cards", []):
+            src = cv2.imread(os.path.join(HERE, c["image"]), cv2.IMREAD_UNCHANGED)
+            if src is None:
+                raise SystemExit("card %s: no picture at %s" % (c["id"], c["image"]))
+            ys, xs = np.nonzero(src[..., 3] > 8)
+            src = src[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            w = int(round(c.get("width", 0.6) * self.W)); sc = w / src.shape[1]; h = int(round(src.shape[0] * sc))
+            src = cv2.resize(src, (w, h), interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC)
+            m = c.get("margin", 7) * self.F                      # the paper margin, master px
+            pad = int(np.ceil(m * 1.4)) + 4
+            shape = cv2.copyMakeBorder(src[..., 3].astype(np.float32) / 255, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+            ink = cv2.copyMakeBorder(src[..., :3], pad, pad, pad, pad, cv2.BORDER_REPLICATE).astype(np.float32)
+            # the paper: the shape grown by the margin, its edge a little uneven, as scissors leave it
+            d = cv2.distanceTransform((shape < 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+            rng = np.random.default_rng(zlib.crc32(c["id"].encode()))
+            n = cv2.GaussianBlur(rng.standard_normal(shape.shape).astype(np.float32), (0, 0), 4 * self.F)
+            n /= np.abs(n).max() + 1e-6
+            paper = np.clip(m * (1 + 0.3 * n) - d + 0.5, 0, 1)
+            H, W = shape.shape
+            x, y = c["at"][0] * self.W - W / 2, c["at"][1] * self.H - H / 2
+            fill = c.get("fill", "ink")
+            if fill != "ink":                                    # the ground's own pixels where the card lies
+                g = self.ground(fill)
+                xi, yi = int(round(x)), int(round(y))
+                if xi < 0 or yi < 0 or xi + W > self.W or yi + H > self.H:
+                    raise SystemExit("card %s runs off the frame" % c["id"])
+                ink = g[yi:yi + H, xi:xi + W].astype(np.float32)
+            rgb = ink * shape[..., None] + np.array((241, 244, 245), np.float32) * (1 - shape[..., None])
+            rgba = np.dstack([np.clip(rgb, 0, 255), paper * 255]).astype(np.uint8)
+            if c.get("turn"):
+                rgba, x, y = turned(rgba, c["turn"], x, y)
+            self.still[c["id"]] = (rgba, x, y, c.get("layer", "front"))
+            self.cards.add(c["id"])
 
     # -- frames
     def plan(self, bt):
@@ -476,7 +522,7 @@ def credits(G, out, cache):
     used = {pid for k in cache for pid in k[2]}
     plants, seen = [], set()
     for pid in [p["id"] for p in G.r.get("plants", [])] + list(G.still):
-        if pid not in used:
+        if pid not in used or pid in G.cards:
             continue
         a = G.plants[pid]["asset"] if pid in G.plants else pid
         if a in seen:

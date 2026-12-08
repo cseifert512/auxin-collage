@@ -21,8 +21,7 @@
     "swallowtail":{"photo": "Papilio",            "focus": [0.37, 0.45], "scale": 1.2,  "turn": 0.4},
     "fern":       {"photo": "Struthiopteris",     "focus": [0.60, 0.40], "scale": 1.2,  "turn": -0.5},
     "teasel_b":   {"photo": "2026_G1",            "focus": [0.50, 0.62], "scale": 1.6,  "turn": -0.5},
-    "hops_b":     {"photo": "houblon",            "focus": [0.50, 0.78], "scale": 2.0,  "turn": 0.5},
-    "ivy_b":      {"photo": "Hedera",             "focus": [0.58, 0.55], "scale": 2.2,  "turn": -0.4}
+    "hops_b":     {"photo": "houblon",            "focus": [0.50, 0.78], "scale": 2.0,  "turn": 0.5}
   },
   "plants": [
     {"id": "hops",       "asset": "hops",             "at": [0.24, -0.01], "height": 0.22, "anchor": "top",    "layer": "back"},
@@ -39,6 +38,9 @@
     {"id": "caterpillar","asset": "daucus-carota-01", "at": [0.62, 0.84],  "height": 0.06, "anchor": "centre", "turn": -4, "layer": "front"}
   ],
   "still": {"recipe": "still-01", "nudge": {"aster": [-0.08, 0.0]}},
+  "cards": [
+    {"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.48, 0.74], "width": 0.64, "margin": 7, "fill": "ink"}
+  ],
   "landing": [
     {"frames": 2, "offset": [-10, -14], "turn": 3},
     {"frames": 2, "offset": [3, 2], "turn": -1}
@@ -68,18 +70,15 @@
     {"beat": 11.5, "land": "caterpillar"},
     {"beat": 12,   "ground": "fern"},        {"beat": 12, "bower": "relay"},
     {"beat": 12.5, "land": "foxglove2"},
-    {"beat": 13,    "ground": "teasel_b"}, {"beat": 13, "bower": "hero"},  {"beat": 13, "clear": ["foxglove2"]},
-    {"beat": 13.25, "clear": ["caterpillar"]},
-    {"beat": 13.5,  "clear": ["fiddlehead"]},
-    {"beat": 13.75, "clear": ["ivy"]},
-    {"beat": 14,    "ground": "hops_b"},   {"beat": 14, "bower": "relay"}, {"beat": 14, "clear": ["dandelion"]},
-    {"beat": 14.25, "clear": ["daisy"]},
-    {"beat": 14.5,  "clear": ["hops"]},
-    {"beat": 14.75, "clear": ["carrot"]},
-    {"beat": 15,    "ground": "ivy_b"},    {"beat": 15, "bower": "relay"}, {"beat": 15, "clear": ["fern"]},
-    {"beat": 15.25, "clear": ["wisteria"]},
-    {"beat": 15.5,  "clear": ["teasel"]},
-    {"beat": 15.75, "clear": ["foxglove"]},
-    {"beat": 16,    "ground": "paper"},    {"beat": 16, "bower": "hero"}
+    {"beat": 13,    "ground": "teasel_b"}, {"beat": 13, "bower": "hero"},  {"beat": 13, "clear": ["foxglove2", "caterpillar"]},
+    {"beat": 13.25, "clear": ["fiddlehead"]},
+    {"beat": 13.5,  "clear": ["ivy", "dandelion"]},
+    {"beat": 13.75, "clear": ["daisy"]},
+    {"beat": 14,    "ground": "hops_b"},   {"beat": 14, "bower": "relay"}, {"beat": 14, "clear": ["hops", "carrot"]},
+    {"beat": 14.25, "clear": ["fern"]},
+    {"beat": 14.5,  "clear": ["wisteria", "teasel"]},
+    {"beat": 14.75, "clear": ["foxglove"]},
+    {"beat": 15,    "ground": "paper"},    {"beat": 15, "bower": "hero"},
+    {"beat": 15.5,  "land": "bower"}
   ]
 }
