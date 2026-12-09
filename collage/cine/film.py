@@ -207,7 +207,10 @@ def reveal_group(kind, swap):
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     N, L = ng.nodes, ng.links
     gin, gout = N.new("NodeGroupInput"), N.new("NodeGroupOutput")
-    day = gin.outputs["Day"]
+    dv = N.new("ShaderNodeValue")  # the day, set on the node (Blender 5 modifiers take no id-property writes)
+    dv.name = "day"
+    dv.outputs[0].default_value = float(LAST_DAY)
+    day = dv.outputs[0]
     born = _named(N, "_BORN")
     died = _named(N, "_DIED")
     start = born if kind != "flowers" else _named(N, "_OPEN")
@@ -313,11 +316,10 @@ def set_day(objs, d):
         mod = o.modifiers.get("reveal")
         if mod is None:
             continue
-        key = next((it.identifier for it in mod.node_group.interface.items_tree if getattr(it, "name", "") == "Day"), None)
-        if key:
-            mod[key] = float(d)
+        node = mod.node_group.nodes.get("day")
+        if node is not None and d is not None and node.outputs[0].default_value != float(d):
+            node.outputs[0].default_value = float(d)
         o.hide_render = d is None
-        o.data.update() if False else None
 
 
 # --- build, animate, render ------------------------------------------------------------------------------------------

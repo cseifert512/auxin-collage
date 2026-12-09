@@ -63,7 +63,7 @@ if [ "$1" = "film" ]; then
     gate
     echo "$(date +%T) chunk $s-$e" | tee -a "$LOG"
     "$BL" --background --factory-startup --python "$TOP/collage/cine/film.py" -- frames=$s-$e samples=$spp res=$res lock_wait=86400 2>&1 \
-      | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+      | grep -E --line-buffered "CINE|Traceback|Error:|^  File|Errorb" | tee -a "$LOG"
     release
     bad=""
     for ((f = s; f <= e; f++)); do whole_jpeg "$TOP/collage/out/cine/the-build/frames/f$(printf %04d $f).jpg" || bad="$bad $f"; done
@@ -80,7 +80,7 @@ elif [ "$1" = "node" ]; then
 elif [ "$1" = "once" ]; then
   shift; script=$1; shift
   gate
-  "$BL" --background --factory-startup --python "$TOP/$script" "$@" lock_wait=86400 2>&1 | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+  "$BL" --background --factory-startup --python "$TOP/$script" "$@" lock_wait=86400 2>&1 | grep -E --line-buffered "CINE|Traceback|Error:|^  File|Errorb" | tee -a "$LOG"
   release
   sleep 35
 fi
