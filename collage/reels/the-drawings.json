@@ -1,0 +1,435 @@
+{
+ "view": "garden",
+ "song": "music/secret garden - echo angel.mp3",
+ "song_start_beat": 64,
+ "beats": 16,
+ "loop_audio": true,
+ "encode": {
+  "crf": 21,
+  "maxrate": "13M",
+  "bufsize": "26M"
+ },
+ "encode_x3": {
+  "crf": 23,
+  "maxrate": "8.5M",
+  "bufsize": "17M"
+ },
+ "poster_beat": 13.5,
+ "frame": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "master": 2,
+ "paper": [
+  236,
+  233,
+  226
+ ],
+ "seed": 4,
+ "boil": 0,
+ "boil_every": 4,
+ "bower": {
+  "building": "bldg-patches",
+  "bower_width": 0.88,
+  "centre": [
+   0.48,
+   0.5
+  ]
+ },
+ "film": {
+  "frames": "out/styles/graphite",
+  "feather": 0.02,
+  "outline": {
+   "margin": 6,
+   "soft": 1.0,
+   "close": 4,
+   "threshold": 0.3
+  },
+  "holds": [
+   [
+    1,
+    0
+   ],
+   [
+    2,
+    12
+   ],
+   [
+    3,
+    23
+   ],
+   [
+    4,
+    35
+   ],
+   [
+    5,
+    46
+   ],
+   [
+    6,
+    58
+   ],
+   [
+    7,
+    69
+   ],
+   [
+    8,
+    81
+   ],
+   [
+    9,
+    92
+   ],
+   [
+    10,
+    104
+   ],
+   [
+    11,
+    115
+   ],
+   [
+    12,
+    127
+   ],
+   [
+    13,
+    138
+   ],
+   [
+    14,
+    150
+   ]
+  ]
+ },
+ "films": {
+  "stipple": {
+   "frames": "out/styles/stipple"
+  }
+ },
+ "grounds": {
+  "clouds": {
+   "photo": "draw-constable-cloud-study-a",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "clematis_c": {
+   "photo": "draw-herbarium-virgins-bower",
+   "focus": [
+    0.45,
+    0.28
+   ],
+   "scale": 1.6,
+   "turn": -0.5
+  },
+  "ash": {
+   "photo": "draw-constable-ash-tree",
+   "focus": [
+    0.45,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "sycamore": {
+   "photo": "draw-ruskin-budding-sycamore",
+   "focus": [
+    0.55,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  },
+  "turf": {
+   "photo": "draw-durer-great-piece-of-turf",
+   "focus": [
+    0.5,
+    0.66
+   ],
+   "scale": 1.5,
+   "turn": 0.4
+  },
+  "grape": {
+   "photo": "draw-herbarium-frost-grape",
+   "focus": [
+    0.62,
+    0.55
+   ],
+   "scale": 1.5,
+   "turn": -0.5
+  },
+  "clouds_b": {
+   "photo": "draw-constable-cloud-study-b",
+   "focus": [
+    0.4,
+    0.4
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "berries": {
+   "photo": "draw-leonardo-wild-berries",
+   "focus": [
+    0.5,
+    0.4
+   ],
+   "scale": 1.1,
+   "turn": -0.4
+  },
+  "fern": {
+   "photo": "draw-herbarium-interrupted-fern",
+   "focus": [
+    0.5,
+    0.4
+   ],
+   "scale": 1.3,
+   "turn": 0.4
+  },
+  "leaves": {
+   "photo": "draw-ruskin-studies-of-leaves",
+   "focus": [
+    0.62,
+    0.45
+   ],
+   "scale": 1.6,
+   "turn": -0.5
+  },
+  "fern_c": {
+   "photo": "draw-herbarium-cinnamon-fern",
+   "focus": [
+    0.6,
+    0.35
+   ],
+   "scale": 1.6,
+   "turn": 0.5
+  },
+  "tulips": {
+   "photo": "plate-besler-tulips",
+   "focus": [
+    0.5,
+    0.3
+   ],
+   "scale": 1.1,
+   "turn": -0.4
+  },
+  "clouds_c": {
+   "photo": "draw-constable-cloud-study-a",
+   "focus": [
+    0.25,
+    0.35
+   ],
+   "scale": 1.3,
+   "turn": 0.4
+  },
+  "clematis": {
+   "photo": "draw-herbarium-virgins-bower",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": -0.5
+  }
+ },
+ "plants": [
+  {
+   "id": "feather",
+   "asset": "white-feather",
+   "at": [
+    0.7,
+    0.86
+   ],
+   "height": 0.09,
+   "anchor": "centre",
+   "turn": -14,
+   "layer": "front"
+  },
+  {
+   "id": "maple",
+   "asset": "norway-maple-leaf",
+   "at": [
+    0.24,
+    0.15
+   ],
+   "height": 0.13,
+   "anchor": "centre",
+   "turn": 12,
+   "layer": "front"
+  },
+  {
+   "id": "feather2",
+   "asset": "white-feather",
+   "at": [
+    0.3,
+    0.8
+   ],
+   "height": 0.07,
+   "anchor": "centre",
+   "turn": 24,
+   "layer": "front"
+  }
+ ],
+ "cards": [
+  {
+   "id": "bower",
+   "image": "brand/bower-wordmark.png",
+   "at": [
+    0.48,
+    0.74
+   ],
+   "width": 0.64,
+   "margin": 7,
+   "fill": "ink"
+  }
+ ],
+ "landing": [
+  {
+   "frames": 2,
+   "offset": [
+    -10,
+    -14
+   ],
+   "turn": 3
+  },
+  {
+   "frames": 2,
+   "offset": [
+    3,
+    2
+   ],
+   "turn": -1
+  }
+ ],
+ "events": [
+  {
+   "beat": 1,
+   "bower": "film",
+   "style": "film"
+  },
+  {
+   "beat": 1,
+   "ground": "clematis_c"
+  },
+  {
+   "beat": 2,
+   "ground": "clouds"
+  },
+  {
+   "beat": 2.5,
+   "style": "stipple"
+  },
+  {
+   "beat": 3,
+   "ground": "ash"
+  },
+  {
+   "beat": 3,
+   "style": "film"
+  },
+  {
+   "beat": 3.5,
+   "land": "feather"
+  },
+  {
+   "beat": 4,
+   "ground": "sycamore"
+  },
+  {
+   "beat": 5,
+   "ground": "turf"
+  },
+  {
+   "beat": 6,
+   "ground": "grape"
+  },
+  {
+   "beat": 6.5,
+   "style": "stipple"
+  },
+  {
+   "beat": 7,
+   "ground": "clouds_b"
+  },
+  {
+   "beat": 7,
+   "style": "film"
+  },
+  {
+   "beat": 7.5,
+   "land": "maple"
+  },
+  {
+   "beat": 8,
+   "ground": "berries"
+  },
+  {
+   "beat": 9,
+   "ground": "fern"
+  },
+  {
+   "beat": 10,
+   "ground": "leaves"
+  },
+  {
+   "beat": 10.5,
+   "style": "stipple"
+  },
+  {
+   "beat": 11,
+   "ground": "fern_c"
+  },
+  {
+   "beat": 11,
+   "style": "film"
+  },
+  {
+   "beat": 11.5,
+   "land": "feather2"
+  },
+  {
+   "beat": 12,
+   "ground": "tulips"
+  },
+  {
+   "beat": 13,
+   "ground": "clouds_c"
+  },
+  {
+   "beat": 13,
+   "clear": [
+    "feather2"
+   ]
+  },
+  {
+   "beat": 13.5,
+   "clear": [
+    "maple"
+   ]
+  },
+  {
+   "beat": 14,
+   "ground": "clematis"
+  },
+  {
+   "beat": 14,
+   "clear": [
+    "feather"
+   ]
+  },
+  {
+   "beat": 15,
+   "ground": "paper"
+  },
+  {
+   "beat": 15.5,
+   "land": "bower"
+  }
+ ]
+}
