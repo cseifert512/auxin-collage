@@ -3,7 +3,8 @@
     python collage/cine/post.py grain <png or folder> [--keep]          each PNG -> JPEG beside it (q 93), PNG deleted unless --keep
     python collage/cine/post.py sheet <out.jpg> <img> <img> ... [--labels=a,b,c] [--cols=N]
     python collage/cine/post.py mp4 <folder of frames> <out.mp4> [--fps=30]
-    python collage/cine/post.py flicker <folder of frames>               frame-to-frame difference, whole frame and by region
+    python collage/cine/post.py finish <film folder> [--keep]           frames/ -> 1080x1920 grained -> <name>-silent.mp4 + beat sheet
+    python collage/cine/post.py flicker <folder of frames>              frame-to-frame difference, whole frame and by region
 
 Run with the collage venv's Python (numpy, Pillow, imageio_ffmpeg).
 """
@@ -34,6 +35,34 @@ def grain(path, keep=False, amount=0.022, seed=None):
     if not keep:
         path.unlink()
     return out
+
+
+def finish(film_dir, size=(1080, 1920), fps=30, keep_frames=False):
+    """A film's 720 x 1280 JPEG frames -> scaled (Lanczos) to full reel size, grained (the grain changes every frame, as
+    film's does), the silent mp4, and a contact sheet of one frame per beat from arrivals.json. The finished frames are
+    deleted after the mp4 unless keep_frames: they can be remade from the rendered ones."""
+    film_dir = Path(film_dir)
+    src = sorted((film_dir / "frames").glob("f*.jpg"))
+    dst = film_dir / "final"
+    dst.mkdir(exist_ok=True)
+    for k, p in enumerate(src):
+        out = dst / p.name
+        if out.exists():
+            continue
+        tmp = dst / (p.stem + ".png")
+        Image.open(p).convert("RGB").resize(size, Image.LANCZOS).save(tmp, compress_level=1)
+        grain(tmp, seed=1000 + k)
+    name = film_dir.name
+    movie = mp4(dst, film_dir / f"{name}-silent.mp4", fps)
+    arr = json.loads((film_dir / "arrivals.json").read_text(encoding="utf-8"))
+    bf = {int(k): v for k, v in arr["beat_frames"].items()}
+    pics = [dst / f"f{bf[b]:04d}.jpg" for b in sorted(bf)]
+    sheet(film_dir / f"{name}-beats.jpg", pics, [f"beat {b}  f{bf[b]}" for b in sorted(bf)], cols=8, thumb_w=240)
+    if not keep_frames:
+        for p in dst.glob("f*.jpg"):
+            p.unlink()
+        dst.rmdir()
+    return movie
 
 
 def sheet(out, imgs, labels=None, cols=None, thumb_w=360):
@@ -116,5 +145,7 @@ if __name__ == "__main__":
         print(sheet(rest[0], rest[1:], labels, int(flags["--cols"]) if "--cols" in flags else None))
     elif cmd == "mp4":
         print(mp4(rest[0], rest[1], int(flags.get("--fps", 30))))
+    elif cmd == "finish":
+        print(finish(rest[0], keep_frames="--keep" in flags))
     elif cmd == "flicker":
         print(json.dumps(flicker(rest[0]), indent=1))
