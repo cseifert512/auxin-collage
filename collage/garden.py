@@ -129,6 +129,9 @@ Opt-in, other figures in the six-bay Bower's place, one at a time (the-street):
   "figures": {"m150": {"plate": {"passes": "out/passes/meadow", "frame": 150, "bare": 0}, "width": 0.94, ...}}
       # in place of image: styles.stipple_source of a frame of the studio's passes (timber as graphite line work on
       # white, plants in their own colour), the plate the website's stipple field is tuned for; for a figure in dots
+      # "plate": {..., "timber": [shade, gain]}: the timber's graphite darker (shade added on the timber, lines times gain)
+      # "headroom": 0.3: in dots, its growth measured as if it were that much taller, so its top is not left a spray
+      # "view": [cx, cy, w]: a close-up of the figure's picture (shares of it), filling the frame's width
   "figure": {...}                       # one figure for the whole reel, id "figure", in place of the Bower from the start
   {"beat": 1, "figure": "clt", "bower": "bare"}
       # figure: which figure stands from this beat ("bower" for the six-bay Bower again); then "bower" means, for it:
@@ -144,6 +147,12 @@ picture. Everything in dots lies on the paper and keeps its slow wobble while it
   {"beat": 2, "ground": "growing", "stipple": 0.5, "stack": true}   # the stippled grounds before it stay
   {"beat": 11, "figure": "bower6", "bower": "hero", "stipple": 1}   # the figure (any state) arrives in dots
   {"beat": 13, "land": "bower", "stipple": 0.5}     # a card (the wordmark) arrives in dots
+  {"beat": 4, "ground": "walk", "stipple": 0, "lead": 0.5}
+      # lead: the arrival grows in the half-beat before its beat, rising OVER what is in dots already (their dots go
+      # where its front passes, none left on paper between), and is whole on its beat; then what was there is gone
+      # (with "stack": true it stays, hidden only where the new picture lies). On a ground, figure or card. An
+      # arrival on beat 1 with a lead grows over the end of the loop, so the wrap is a rising front too.
+      # "from" on it: how far grown it starts (default 0)
   {"beat": 15.5, "thin": 1.5, "what": ["ground", "figure", "cards"]}
       # what is in dots thins away from the top down over that many beats (progress run backwards), then is gone
       # (what: default all three)
@@ -789,8 +798,8 @@ class Garden:
             return self.figs[fid]
         f = self.fig_spec[fid]
         if "plate" in f:                                     # opt-in: the website's kind of plate, made from the studio's passes
-            pl = self.plate(f["plate"]["passes"], f["plate"]["frame"])
-            bare = self.plate(f["plate"]["passes"], f["plate"]["bare"]) if "bare" in f["plate"] else None
+            pl = self.plate(f["plate"]["passes"], f["plate"]["frame"], f["plate"].get("timber"))
+            bare = self.plate(f["plate"]["passes"], f["plate"]["bare"], f["plate"].get("timber")) if "bare" in f["plate"] else None
         else:
             pl = read_rgba(os.path.join(HERE, f["image"]))
             bare = read_rgba(os.path.join(HERE, f["bare"])) if f.get("bare") else None
@@ -807,6 +816,12 @@ class Garden:
         X, Y = ox + k * x0 - pad, oy + k * y0 - pad
         bx, by = int(np.floor(X)), int(np.floor(Y))
         w, h = int(np.ceil((x1 - x0) * k)) + 2 * pad + 2, int(np.ceil((y1 - y0) * k)) + 2 * pad + 2
+        if "view" in f:                                      # opt-in: a close-up, [cx, cy, w] in shares of the picture, filling
+            vx, vy, vw = f["view"]                           # the frame's width, its middle at the frame's middle
+            ih, iw = pl.shape[:2]
+            k = self.W / (vw * iw)
+            ox, oy = self.W / 2 - k * vx * iw, self.H / 2 - k * vy * ih
+            bx, by, w, h = 0, 0, self.W, self.H
         A = np.array([[k, 0, ox - bx], [0, k, oy - by]])
         flag = cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA if k < 0.5 else cv2.INTER_LINEAR
         def place(im):
@@ -858,7 +873,7 @@ class Garden:
         return out
 
     @staticmethod
-    def plate(passes, frame):
+    def plate(passes, frame, timber=None):
         """styles.stipple_source of one frame of a passes folder (the timber as graphite line work on white, the plants
         in their own colour: what the website's stipple field is tuned for), as BGRA with the beauty frame's alpha."""
         import styles
@@ -867,6 +882,12 @@ class Garden:
         fr = styles.Frame(d, "%04d.png" % frame, meta["legend"])
         fr.camera = meta.get("camera")
         rgb = styles.stipple_source(fr)
+        if timber:                                           # opt-in: [shade, gain] the timber darker, so its dots stand off the paper
+            shade, gain = timber
+            wood = ((fr.wood | fr.mask('band')).astype(np.float32) * fr.alpha)[..., None]
+            plant = ((fr.leafy | fr.bloom | fr.mask('stem')).astype(np.float32) * fr.alpha)[..., None]
+            dark = np.clip((1 - rgb) * gain + wood * shade, 0, 1)
+            rgb = rgb * plant + (1 - dark) * (1 - plant)
         return np.dstack([np.clip(rgb[..., ::-1] * 255 + 0.5, 0, 255), np.clip(fr.alpha * 255 + 0.5, 0, 255)]).astype(np.uint8)
 
     def fig_rgba(self, state):
@@ -969,7 +990,8 @@ class Garden:
         if src[0] != "ground":                               # a figure or card grows from its own feet, not the frame's foot
             rows = np.nonzero((canvas[..., 3] > 8).any(1))[0]
             if len(rows):
-                y0, y1 = max(0, rows[0] - 8), min(canvas.shape[0], rows[-1] + 9)
+                head = self.fig_spec.get(src[1], {}).get("headroom", 0) if src[0] == "fig" else 0
+                y0, y1 = max(0, rows[0] - 8 - int(head * (rows[-1] - rows[0]))), min(canvas.shape[0], rows[-1] + 9)
                 canvas, off = canvas[y0:y1], (0, y0)
         d = styles.stipple_dots(canvas[..., [2, 1, 0, 3]], scale=scale, **opt)
         d["offset"] = off
@@ -985,9 +1007,29 @@ class Garden:
         if x0 < x1 and y0 < y1:
             canvas[y0:y1, x0:x1] = rgba[y0 - y:y1 - y, x0 - x:x1 - x]
 
-    def lay_stipple(self, canvas, src, p, t):
+    def lay_stipple(self, canvas, src, p, t, masks=()):
         import styles
         d = self.stipple_dots(src)
+        if masks:                                            # dots hidden under another picture, or under its rising front
+            ox, oy = d.get("offset", (0, 0))
+            X, Y = d["x"] + ox, d["y"] + oy
+            keep = np.ones(len(X), bool)
+            for kind, other, *pp in masks:
+                o = self.stipple_dots(other)
+                qx, qy = o.get("offset", (0, 0))
+                if kind == "region":
+                    keep &= ~((X >= qx) & (X < qx + o["W"]) & (Y >= qy) & (Y < qy + o["H"]))
+                    continue
+                pi, oo = pp[0], o["opt"]
+                hb = 1 - (Y - qy) / o["H"]
+                nz = styles._fbm(((X - qx) / o["W"]) * oo["noiseScale"], np.full_like(X, t * 0.045 + 3.7)) - 0.5
+                soft = oo["edgeSoftness"]
+                fr = (-0.12 + (1 + 0.15 * soft + 0.12) * pi) + nz * oo["noiseAmp"] * (1 - 0.55 * pi)
+                gone = hb < fr - 0.1                         # gone a little behind the new front (below its picture too)
+                if kind == "within":
+                    gone &= (X >= qx) & (X < qx + o["W"]) & (Y >= qy) & (Y < qy + o["H"])
+                keep &= ~gone
+            d = dict(d, **{k: d[k][keep] for k in ("x", "y", "col", "size", "seed", "thr")})
         st = styles.stipple_draw(d, p, t)
         x0, y0 = d.get("offset", (0, 0))
         h, w = st.shape[:2]
@@ -1042,6 +1084,14 @@ class Garden:
         poses = self.r.get("landing", [])
         keys = []
         nb = lambda f, beats: max(0, round(self.at_beat(bt, min(self.nbeats + 1, f + beats)) * self.fps) - round(self.at_beat(bt, f) * self.fps))
+        leads = []                                           # opt-in: arrivals that lead their beat, (first frame, end, event, wraps)
+        for e, f in zip(evs, frames):
+            if "lead" in e and "stipple" in e:
+                b0 = e["beat"] - e["lead"]
+                if b0 >= 1:
+                    leads.append((round(self.at_beat(bt, b0) * self.fps), f, e, False))
+                else:                                        # in the loop's first beat: it grows over the loop's end
+                    leads.append((round(self.at_beat(bt, self.nbeats + b0) * self.fps), nframes, e, True))
         for i in range(nframes):
             ground, bower, placed, last_land = "paper", "hero", [], None
             view = None
@@ -1065,7 +1115,17 @@ class Garden:
                 if "ground" in e:
                     ground = e["ground"]
                     if "stipple" in e and ground != "paper":  # opt-in: it arrives as dots, growing from the bottom
-                        st = {"src": ("ground", ground), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                        st = {"src": ("ground", ground), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0)), "hide": ()}
+                        if "lead" in e:                      # it has grown in the beats before: whole on its beat
+                            st["n"] = 0
+                            if e.get("stack"):               # what was there stays, hidden where this one lies
+                                for x in stg + [stf] + list(stc.values()):
+                                    if x is not None:
+                                        x["hide"] = x["hide"] + (st["src"],)
+                            else:                            # everything in dots before it is gone
+                                if stf is not None:
+                                    bower = ("none",)
+                                stf, stc = None, {}
                         stg = (stg if e.get("stack") else []) + [st]   # stack: the ones before stay
                     else:
                         stg = []
@@ -1098,14 +1158,27 @@ class Garden:
                         bower = "hero" if src == "paper" else ("cut", src)
                     stf = None
                     if "stipple" in e and bower not in (("none",), "film"):
-                        stf = {"src": bower, "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                        stf = {"src": bower, "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0)), "hide": ()}
+                        if "lead" in e:                      # grown in the beats before: whole on its beat
+                            stf["n"] = 0
+                            if e.get("stack"):
+                                for x in stg + list(stc.values()):
+                                    x["hide"] = x["hide"] + (stf["src"],)
+                            else:
+                                stg, stc = [], {}
+                                ground = "paper"
                 elif "figure" in e and fig is not None:
                     bower = ("fig", fig, "planted")
                 elif "figure" in e:
                     bower = "hero"
                 if "land" in e:
                     if e["land"] in self.cards and "stipple" in e:   # opt-in: a card arriving as dots
-                        stc[e["land"]] = {"src": ("card", e["land"]), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                        stc[e["land"]] = {"src": ("card", e["land"]), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0)), "hide": ()}
+                        if "lead" in e:                      # grown in the beats before; what is there stays, hidden under it
+                            stc[e["land"]]["n"] = 0
+                            for x in stg + [stf] + [v for k, v in stc.items() if k != e["land"]]:
+                                if x is not None:
+                                    x["hide"] = x["hide"] + (("card", e["land"]),)
                     else:
                         if e["land"] not in placed:
                             placed.append(e["land"])
@@ -1120,8 +1193,22 @@ class Garden:
                     for slot, st in tuple(("ground", s) for s in stg) + (("figure", stf),) + tuple(("cards", s) for s in stc.values()):
                         if slot in what and st is not None and st["thin"] is None:
                             st["thin"] = (f, nb(e["beat"], e["thin"]))
-            overlays = []                                    # (slot, picture, progress, time) of what is drawn in dots
-            if stg or stf or stc:
+            overlays = []                                    # (slot, picture, progress, time, masks) of what is drawn in dots
+            inc = None                                       # an arrival growing now, before its beat, over what is there
+            for fs, fe, e, wraps in leads:
+                if (wraps and i >= fs) or (not wraps and fs <= i < fe):
+                    if "ground" in e:
+                        inc = ("ground", ("ground", e["ground"]))
+                    elif "bower" in e:
+                        fid = e.get("figure", fig)
+                        fid = None if fid == "bower" else fid
+                        inc = ("figure", ("fig", fid, "bare" if e["bower"] == "bare" else "planted") if fid else "hero")
+                    elif "land" in e:
+                        inc = ("card", ("card", e["land"]))
+                    p0 = e.get("from", 0.0)
+                    inc = inc + (round(p0 + (1 - p0) * ease_out((i - fs + 0.5) / max(1, fe - fs)), 4), bool(e.get("stack")), (i - nframes) if wraps else i)
+                    break
+            if stg or stf or stc or inc:
                 def prog(st):
                     p0 = st.get("from", 0.0)
                     p = 1.0 if st["n"] <= 0 else p0 + (1 - p0) * ease_out((i - st["f"] + 0.5) / st["n"])
@@ -1133,15 +1220,20 @@ class Garden:
                         p = min(p, 1 - ease_out(u))
                     return round(p, 4)
                 tt = round(i / self.fps + self.r.get("stipple_time", 0.0), 3)
+                front = ((("within" if inc[3] else "front"), inc[1], inc[2]),) if inc else ()   # stacked: only where it lies
                 for slot, st in tuple(("ground", s) for s in stg) + (("figure", stf),) + tuple(("card", s) for s in stc.values()):
                     if st is None:
                         continue
                     p = prog(st)
                     if p is not None and p > 0:
-                        overlays.append((slot, st["src"], p, tt))
-                if stg:
+                        overlays.append((slot, st["src"], p, tt, tuple(("region", h) for h in st.get("hide", ())) + front))
+                if inc:
+                    overlays.append((inc[0], inc[1], inc[2], round(inc[4] / self.fps + self.r.get("stipple_time", 0.0), 3), ()))   # wrapping: its own time runs on into frame 0
+                    order_ = {"ground": 0, "figure": 1, "card": 2}
+                    overlays.sort(key=lambda o: order_[o[0]])
+                if stg or (inc and inc[0] == "ground"):
                     ground = "paper"                         # the dots lie on paper
-                if stf:
+                if stf or (inc and inc[0] == "figure"):
                     bower = ("none",)
             landing = None
             if last_land and last_land[0] in placed:
@@ -1178,9 +1270,9 @@ class Garden:
         ground, bower, placed, landing, cyc = key[:5]
         overlays = key[5] if len(key) > 5 else ()
         canvas = self.paper.copy() if ground == "paper" else self.ground(ground).astype(np.float32)
-        for slot, src, p, t in overlays:
+        for slot, src, p, t, *m in overlays:
             if slot == "ground":
-                self.lay_stipple(canvas, src, p, t)
+                self.lay_stipple(canvas, src, p, t, m[0] if m else ())
         layer = {pid: self.piece_at(pid)[3] for pid in placed}
         for i, pid in enumerate(placed):
             if layer[pid] == "back":
@@ -1194,15 +1286,15 @@ class Garden:
             over(canvas, rgba, x, y)
         else:
             over(canvas, self.bower(bower), self.bx, self.by)
-        for slot, src, p, t in overlays:
+        for slot, src, p, t, *m in overlays:
             if slot == "figure":
-                self.lay_stipple(canvas, src, p, t)
+                self.lay_stipple(canvas, src, p, t, m[0] if m else ())
         for i, pid in enumerate(placed):
             if layer[pid] != "back":
                 self.put(canvas, pid, landing, cyc, i)
-        for slot, src, p, t in overlays:
+        for slot, src, p, t, *m in overlays:
             if slot == "card":
-                self.lay_stipple(canvas, src, p, t)
+                self.lay_stipple(canvas, src, p, t, m[0] if m else ())
         np.clip(canvas, 0, 255, out=canvas)
         return cv2.resize(canvas.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_AREA)
 
