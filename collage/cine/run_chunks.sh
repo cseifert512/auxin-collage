@@ -17,7 +17,7 @@ gate() {
   local waited=0
   while :; do
     local f; f=$(free_gb)
-    if [ -f "$TOP/.heavy.lock" ]; then reason="lock: $(cat "$TOP/.heavy.lock")";
+    if [ -f "$TOP/.heavy.lock" ]; then reason="lock: $(cat "$TOP/.heavy.lock"), memory $f GB free";
     elif awk "BEGIN{exit !($f < $MIN_GB)}"; then reason="memory: $f GB free";
     else break; fi
     if [ $((waited % 120)) -eq 0 ]; then echo "$(date +%T) waiting ($reason)" | tee -a "$LOG"; fi
@@ -35,16 +35,19 @@ if [ "$1" = "film" ]; then
     [ $missing -eq 0 ] && continue
     gate
     echo "$(date +%T) chunk $s-$e" | tee -a "$LOG"
-    "$BL" --background --factory-startup --python "$TOP/collage/cine/film.py" -- frames=$s-$e samples=$spp res=$res lock_wait=600 2>&1 \
+    "$BL" --background --factory-startup --python "$TOP/collage/cine/film.py" -- frames=$s-$e samples=$spp res=$res lock_wait=86400 2>&1 \
       | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+    sleep 35  # lock manners: let another session take the lock before the next chunk
   done
   echo "$(date +%T) FILM CHUNKS DONE" | tee -a "$LOG"
 elif [ "$1" = "node" ]; then
   shift
   gate
   (cd "$TOP" && node "$@") 2>&1 | tail -30 | tee -a "$LOG"
+  sleep 35
 elif [ "$1" = "once" ]; then
   shift; script=$1; shift
   gate
-  "$BL" --background --factory-startup --python "$TOP/$script" "$@" 2>&1 | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+  "$BL" --background --factory-startup --python "$TOP/$script" "$@" lock_wait=86400 2>&1 | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+  sleep 35
 fi
