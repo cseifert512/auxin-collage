@@ -1337,8 +1337,15 @@ def salt_material():
     brk.inputs["Scale"].default_value = 0.35
     brk.inputs["Detail"].default_value = 3.0
     links.new(tc.outputs["Object"], brk.inputs["Vector"])
-    show = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", brk.outputs["Fac"], 0.55), 6.0, clamp=True)
-    ridge = _math(nodes, links, "MULTIPLY", _math(nodes, links, "MULTIPLY", ridge, show), 0.4)
+    show = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", brk.outputs["Fac"], 0.58), 6.0, clamp=True)
+    # no crust within 14 m of the Bower, fading in by 24 m: a ridge there reads as a smear across its reflection
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(tc.outputs["Object"], sep.inputs[0])
+    rad = _math(nodes, links, "SQRT", _math(nodes, links, "ADD", _math(nodes, links, "MULTIPLY", sep.outputs["X"], sep.outputs["X"]),
+                                             _math(nodes, links, "MULTIPLY", sep.outputs["Y"], sep.outputs["Y"])))
+    away = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", rad, 14.0), 0.1, clamp=True)
+    show = _math(nodes, links, "MULTIPLY", show, away)
+    ridge = _math(nodes, links, "MULTIPLY", _math(nodes, links, "MULTIPLY", ridge, show), 0.3)
     nz = nodes.new("ShaderNodeTexNoise")
     nz.inputs["Scale"].default_value = 0.05
     nz.inputs["Detail"].default_value = 3.0
@@ -1469,7 +1476,7 @@ def build_setting(name, day):
         o.matrix_parent_inverse = Matrix.Identity(4)
         o.matrix_basis = T @ o.matrix_basis
     if name == "salt":
-        grid_mesh("CINE_ground", 3000.0, 3, lambda X, Y: X * 0.0 + 0.012, col, salt_material())
+        grid_mesh("CINE_ground", 3000.0, 3, lambda X, Y: X * 0.0 + 0.06, col, salt_material())
     elif name == "hill":
         def hill(X, Y):
             r = np.hypot(X, Y)
@@ -1509,7 +1516,7 @@ def build_setting(name, day):
 
 
 SETTING_CAMS = {
-    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 1.2)), lens=40, fstop=8.0),
+    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 2.3)), lens=40, fstop=8.0),
     "hill": dict(eye=Vector((8.0, -23.0, 1.45)), at=Vector((0.0, 0.0, 2.2)), lens=35, fstop=5.6),
     "dunes": dict(eye=Vector((-14.0, -30.0, 2.2)), at=Vector((0.0, 0.0, 2.8)), lens=40, fstop=8.0),
     "field": dict(eye=Vector((6.0, -22.0, 1.25)), at=Vector((0.0, 0.0, 3.0)), lens=35, fstop=2.8, focus=21.0),
