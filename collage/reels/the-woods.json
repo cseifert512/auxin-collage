@@ -1,0 +1,80 @@
+{
+  "view": "garden",
+  "song": "music/The Difference - Flume, Toro y Moi.mp3",
+  "beats_file": "beats/the-difference-flume.json",
+  "song_start_beat": 152,
+  "beats": 16,
+  "loop_audio": true,
+  "encode": {"crf": 21, "maxrate": "13M", "bufsize": "26M"},
+  "encode_x3": {"crf": 23, "maxrate": "8.5M", "bufsize": "17M"},
+  "poster_beat": 15.5,
+  "caption_lines": ["Collage of real photographs of woods, trunks, bark and lichen; nothing AI-generated.", "The Bower: its timber frame, with nine years of climbers grown on it in our plant simulator; half-way, another Bower building, a timber block, in the same wood."],
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "boil": 0, "boil_every": 4,
+  "bower": {"building": "bldg-patches", "bower_width": 0.90, "centre": [0.49, 0.55]},
+  "film": {"frames": "out/growth/six-bay-meadow-v2-rising", "feather": 0.04,
+           "timeline": [[1, 0], [3, 26], [5, 51], [8, 88], [11, 122], [14, 150]],
+           "outline": {"margin": 6, "soft": 1.0, "close": 5, "threshold": 0.4}},
+  "figures": {
+    "clt": {"image": "out/buildings/clt-block/clt-block-portrait.png", "bare": "out/buildings/clt-block/clt-block-portrait-bare.png",
+            "width": 0.90, "centre": [0.50, 0.52], "margin": 6}
+  },
+  "grounds": {
+    "bluebell":  {"photo": "land-bluebell-wood-pryors",         "focus": [0.40, 0.50], "scale": 1.0,  "turn": 0.4},
+    "laurelfog": {"photo": "land-laurel-forest-fog-madeira",    "focus": [0.50, 0.50], "scale": 1.0,  "turn": -0.5},
+    "stream":    {"photo": "land-mossy-stream-hoellental",      "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.5},
+    "beechfern": {"photo": "land-beech-ferns-gullmarsskogen",   "focus": [0.50, 0.50], "scale": 1.0,  "turn": -0.4},
+    "mossyoaks": {"photo": "land-mossy-oaks-bothe-napa",        "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.4},
+    "ravine":    {"photo": "land-ravine-waterfall-guetenbach",  "focus": [0.50, 0.50], "scale": 1.0,  "turn": -0.5},
+    "laureltrees":{"photo": "land-laurel-trees-fog-madeira",    "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.5},
+    "path":      {"photo": "land-forest-path-paudorf",          "focus": [0.50, 0.50], "scale": 1.0,  "turn": -0.4},
+    "lonetree":  {"photo": "land-lone-tree-fog-duelmen",        "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.4},
+    "bluebell_b":{"photo": "land-bluebell-wood-pryors",         "focus": [0.70, 0.60], "scale": 1.5,  "turn": -0.5},
+    "beechpath": {"photo": "land-beech-path-wildacker",         "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.5},
+    "stream_b":  {"photo": "land-mossy-stream-hoellental",      "focus": [0.30, 0.70], "scale": 1.6,  "turn": -0.4},
+    "laurelfog_b":{"photo": "land-laurel-forest-fog-madeira",   "focus": [0.70, 0.35], "scale": 1.6,  "turn": 0.4},
+    "oakbark":   {"photo": "land-oak-bark",                     "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.0},
+    "mossytrunk":{"photo": "land-mossy-trunk-deidesheim",       "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.0},
+    "olive":     {"photo": "land-olive-trunk-crete",            "focus": [0.50, 0.50], "scale": 1.0,  "turn": 0.0}
+  },
+  "plants": [
+    {"id": "agaric",  "asset": "fly-agaric",       "at": [0.16, 0.97], "height": 0.15, "anchor": "bottom", "turn": -4, "layer": "front"},
+    {"id": "fern",    "asset": "fern",             "at": [0.85, 0.99], "height": 0.20, "anchor": "bottom", "turn": 5,  "layer": "front"},
+    {"id": "feather", "asset": "white-feather",    "at": [0.78, 0.14], "height": 0.07, "anchor": "centre", "turn": -18, "layer": "front"},
+    {"id": "nest",    "asset": "nest-with-eggs",   "at": [0.20, 0.90], "height": 0.10, "anchor": "centre", "turn": 3,  "layer": "front"},
+    {"id": "beetle",  "asset": "stag-beetle",      "at": [0.82, 0.86], "height": 0.10, "anchor": "centre", "turn": 16, "layer": "front"},
+    {"id": "fiddle",  "asset": "fiddlehead",       "at": [0.12, 0.99], "height": 0.17, "anchor": "bottom", "turn": -3, "layer": "front"}
+  ],
+  "cards": [
+    {"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.50, 0.87], "width": 0.56, "margin": 7, "fill": "ink"}
+  ],
+  "landing": [
+    {"frames": 2, "offset": [-10, -14], "turn": 3},
+    {"frames": 2, "offset": [3, 2], "turn": -1}
+  ],
+  "events": [
+    {"beat": 1,    "ground": "bluebell"},   {"beat": 1, "bower": "film"},
+    {"beat": 1.5,  "land": "agaric"},
+    {"beat": 2,    "ground": "laurelfog"},
+    {"beat": 3,    "ground": "stream"},
+    {"beat": 3.5,  "land": "fern"},
+    {"beat": 4,    "ground": "beechfern",  "bower": "oakbark"},
+    {"beat": 5,    "ground": "mossyoaks",  "bower": "film"},
+    {"beat": 5.5,  "land": "feather"},
+    {"beat": 6,    "ground": "ravine"},
+    {"beat": 7,    "ground": "laureltrees"},
+    {"beat": 8,    "ground": "path"},
+    {"beat": 9,    "figure": "clt", "bower": "bare", "clear": "all"},
+    {"beat": 10,   "ground": "lonetree",   "bower": "planted"},
+    {"beat": 11,   "ground": "bluebell_b", "figure": "bower", "bower": "film"},
+    {"beat": 11.5, "land": "nest"},
+    {"beat": 12,   "ground": "beechpath",  "bower": "olive"},
+    {"beat": 12.5, "land": "beetle"},
+    {"beat": 13,   "ground": "stream_b",   "bower": "film"},
+    {"beat": 13.5, "land": "fiddle"},
+    {"beat": 14,   "ground": "laurelfog_b", "clear": ["nest", "beetle"]},
+    {"beat": 15,   "ground": "bluebell",   "land": "bower", "clear": ["fiddle"]},
+    {"beat": 16,   "ground": "mossyoaks"}
+  ]
+}
