@@ -61,7 +61,8 @@ Opt-ins (a recipe without them renders as before):
         (CIELAB) differs from the ground under the members by dL or dab, and (with dE) the weakest quarter
         of the member pixels differs by dE; otherwise the hero. The choice is printed per beat.
   pieces: "scale" shrinks a torn piece as well as an oval
-  cards: "turn", and "label": {"pad": [px, py], "paper": [B, G, R]}: the wordmark in ink on a torn strip
+  cards are drawn plain by default (the flat mark, its colour from the picture behind it, garden.plain_mark);
+  "paper": true for the old cut-out, with "turn", and "label": {"pad": [px, py], "paper": [B, G, R]}: the wordmark in ink on a torn strip
   "band_check": true, "cover_beats": [...]    print pieces inside the band round the Bower, and the share
                                               of the frame where the ground still shows at those beats
   "encode": {"crf", "maxrate", "bufsize"}, "encode_x3": {...}   delivery bitrates (default: crf 12 master)
@@ -594,6 +595,11 @@ class Walk:
             src = src[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
             w = int(round(c.get("width", 0.6) * self.fw)); sc = w / src.shape[1]; h = int(round(src.shape[0] * sc))
             src = cv2.resize(src, (w, h), interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC)
+            if not c.get("paper"):                           # the default: the flat mark itself, crisp, upright, no paper,
+                sh = src[..., 3].astype(np.float32) / 255     # torn strip or shadow (garden.plain_mark); "paper": true for the cut-out
+                self.cards[c["id"]] = {"plain": True, "a": sh, "ink": src[..., :3].astype(np.float32), "over": c.get("ink"),
+                                       "x": int(round(c["at"][0] * self.fw - sh.shape[1] / 2)), "y": int(round(c["at"][1] * self.fh - sh.shape[0] / 2))}
+                continue
             m = c.get("margin", 7)
             pad = int(np.ceil(m * 1.4)) + 4
             shape = cv2.copyMakeBorder(src[..., 3].astype(np.float32) / 255, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
@@ -625,6 +631,12 @@ class Walk:
 
     def draw_card(self, canvas, cid, pose):
         c = self.cards[cid]
+        if c.get("plain"):                                   # there on its beat: no landing pose
+            from garden import plain_mark
+            plain_mark(canvas, c["a"], c["ink"], c["x"], c["y"], c["over"], 1)
+            if self.cover is not None:
+                self.blend(self.cover, None, c["a"], c["x"], c["y"], np.float32(1))
+            return
         rgb, a, x, y = c["rgb"], c["a"], c["x"], c["y"]
         turn = c.get("turn", 0) + (self.r["landing"][pose]["turn"] if pose is not None else 0)
         if turn:

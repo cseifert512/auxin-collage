@@ -761,7 +761,7 @@ class Garden:
         """Each card is an RGBA picture's shape cut from paper, inside a white paper margin: filled with its
         own colour ("ink") or with a ground photograph's pixels exactly where the card lies. It lands and
         clears like a plant."""
-        self.cards = set()
+        self.cards, self.plain = set(), {}
         for c in self.r.get("cards", []):
             src = cv2.imread(os.path.join(HERE, c["image"]), cv2.IMREAD_UNCHANGED)
             if src is None:
@@ -793,7 +793,13 @@ class Garden:
                 ink = g[yi:yi + H, xi:xi + W].astype(np.float32)
             rgb = ink * shape[..., None] + np.array((241, 244, 245), np.float32) * (1 - shape[..., None])
             rgba = np.dstack([np.clip(rgb, 0, 255), paper * 255]).astype(np.uint8)
-            if c.get("turn"):
+            if not c.get("paper") and (fill == "ink" or isinstance(fill, list)):   # a turn is not kept: the name stands upright
+                # the default: the flat mark itself, crisp, no paper, edge or shadow (the cut-out only with "paper": true);
+                # its colour and any soft shade behind it are chosen from the picture under it when it is drawn
+                rgba = np.dstack([np.clip(ink * shape[..., None] + np.array((241, 244, 245), np.float32) * (1 - shape[..., None]), 0, 255),
+                                  shape * 255]).astype(np.uint8)   # what a card in dots is made from, as before
+                self.plain[c["id"]] = {"a": shape, "ink": ink, "x": int(round(x)), "y": int(round(y)), "over": c.get("ink", fill if isinstance(fill, list) else None)}
+            elif c.get("turn"):
                 rgba, x, y = turned(rgba, c["turn"], x, y)
             self.still[c["id"]] = (rgba, x, y, c.get("layer", "front"))
             self.cards.add(c["id"])
@@ -1204,7 +1210,7 @@ class Garden:
                     else:
                         if e["land"] not in placed:
                             placed.append(e["land"])
-                        if "mix" not in e:                   # a mixed landing fades in, without the poses
+                        if "mix" not in e and e["land"] not in self.plain:   # a mixed landing fades in, without the poses
                             last_land = (e["land"], f)
                 if "clear" in e:
                     c = e["clear"]
@@ -1277,7 +1283,14 @@ class Garden:
             return rgba, x, y, self.plants[pid].get("layer", "front")
         return self.still[pid]
 
+    def put_plain(self, canvas, cid):
+        c = self.plain[cid]
+        plain_mark(canvas, c["a"], c["ink"], c["x"], c["y"], c["over"], self.F)
+
     def put(self, canvas, pid, landing, cyc, i):
+        if pid in self.plain:                                # a plain name: there on its beat, no pose, boil or shadow
+            self.put_plain(canvas, pid)
+            return
         rgba, x, y, _ = self.piece_at(pid)
         if landing and landing[0] == pid:
             pose = self.r["landing"][landing[1]]
@@ -1324,6 +1337,45 @@ _S2L = ((np.arange(256) / 255.0) ** 1.0)
 _S2L = np.where(_S2L <= 0.04045, _S2L / 12.92, ((_S2L + 0.055) / 1.055) ** 2.4).astype(np.float32)
 _L2S = np.linspace(0, 1, 4096)
 _L2S = np.clip(255 * np.where(_L2S <= 0.0031308, _L2S * 12.92, 1.055 * _L2S ** (1 / 2.4) - 0.055) + 0.5, 0, 255).astype(np.uint8)
+
+def plain_mark(canvas, a, ink0, x, y, ov, unit=1):
+    """A name drawn plain (garden.py's and moving.py's cards): a = its shape 0..1, ink0 its own colours (BGR), at
+    x, y on canvas (float BGR, 0..255), unit = px per frame px: the mark's own dark green on a light picture, a warm paper white on a dark one (or the
+    recipe's "ink": "green", "white" or [R, G, B]); where the letters would not read, the picture behind them is
+    shaded very softly and widely, no more than it takes."""
+    h, w = a.shape
+    H, W = canvas.shape[:2]
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    a = a[y0 - y:y1 - y, x0 - x:x1 - x]
+    reg = canvas[y0:y1, x0:x1]
+    lum = lambda im: im[..., 0] * 0.114 + im[..., 1] * 0.587 + im[..., 2] * 0.299
+    near = cv2.dilate((a > 0.3).astype(np.uint8), np.ones((9 * unit, 9 * unit), np.uint8)) > 0
+    L = lum(reg)[near]
+    white = (ov == "white") if isinstance(ov, str) else (float(np.mean(L)) < 150 if ov is None else None)
+    if isinstance(ov, list):
+        col = np.array(ov[::-1], np.float32)
+        white = lum(col[None, None])[0, 0] > 128
+    else:
+        col = np.array((228, 238, 246), np.float32) if white else None   # warm paper white (BGR)
+    # how far the picture under the letters must move so they read (the thin line is the hard case): white letters
+    # want it no brighter than 135 at its brightest twentieth, green ones no darker than 180 at its darkest
+    hi, lo = np.percentile(L, 95), np.percentile(L, 5)
+    need = (hi - 135) / max(1.0, hi) if white else (180 - lo) / max(1.0, 255 - lo)
+    if need > 0.02:
+        sig = 0.05 * W
+        pad = int(3 * sig)
+        X0, Y0, X1, Y1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
+        m = np.zeros((Y1 - Y0, X1 - X0), np.float32)
+        m[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0] = cv2.dilate(a, np.ones((15 * unit, 15 * unit), np.uint8))
+        m = cv2.GaussianBlur(m, (0, 0), sig)
+        lt = m[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0][a > 0.3]       # full strength under every letter, the thin line too,
+        m = np.clip(m / max(1e-3, np.percentile(lt, 5)), 0, 1)[..., None] * min(0.75, need * 1.1)   # fading out wide
+        area = canvas[Y0:Y1, X0:X1]
+        canvas[Y0:Y1, X0:X1] = area * (1 - m) if white else area * (1 - m) + 250 * m
+        reg = canvas[y0:y1, x0:x1]
+    ink = col if col is not None else ink0[y0 - y:y1 - y, x0 - x:x1 - x]
+    reg[:] = reg * (1 - a[..., None]) + ink * a[..., None]
+
 
 def blend(a, b, w, light="linear"):
     """Two finished uint8 frames mixed, w of b: in linear light (sRGB decoded and encoded again) or as sRGB."""
