@@ -84,7 +84,9 @@ const release = () => {
 process.on('exit', release);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
 async function takeLock() {
-  for (let waited = 0; ; waited += 30) {
+  // looked at every few seconds, so as not to miss the moment between two jobs of one that takes it again and again;
+  // said every half minute
+  for (let waited = 0; ; waited += 3) {
     try {
       const fd = openSync(LOCK, 'wx');
       writeSync(fd, 'cine');
@@ -97,8 +99,8 @@ async function takeLock() {
       try {
         who = readFileSync(LOCK, 'utf8').trim();
       } catch {}
-      log(`${relative(ROOT, LOCK)} is held${who ? ` by "${who}"` : ''}; waiting (${waited}s so far)`);
-      await new Promise((r) => setTimeout(r, 30_000));
+      if (waited % 30 === 0) log(`${relative(ROOT, LOCK)} is held${who ? ` by "${who}"` : ''}; waiting (${waited}s so far)`);
+      await new Promise((r) => setTimeout(r, 3_000));
     }
   }
 }
@@ -184,6 +186,8 @@ function cardOf(asset, variant) {
   CARDS.set(key, card);
   return card;
 }
+/** Below this drawn radius (m) a stem's collar is not kept as rings of its own in the file: drawing detail only. */
+const COLLAR_UNSEEN = 0.004;
 // 2 quads, 4 triangles: corners 0 1 / 2 3 / 4 5
 const CARD_TRIS = [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4];
 
@@ -430,14 +434,18 @@ try {
         alive[v] = a;
       }
       // The studio lays a ring at every point of the record (a few cm apart). For a file, a run of rings that a
-      // straight, evenly tapering tube would draw within a quarter of the stem's radius is drawn as that tube. Rings
+      // straight, evenly tapering tube would draw within 0.3 of the stem's radius is drawn as that tube. Rings
       // that are not plain (collar, shut end, cut face) and where a stem starts or stops showing are always kept.
       mesh.userData.stems ??= ringsOfWood(I);
       const tri = new Grow(Uint32Array);
       const cen = (v, o = 0) => out[3 * v + o] - N[3 * v + o] * drawn[v];
       for (const { base, rs, m } of mesh.userData.stems) {
         const radial = rs - 1;
-        const plain = (k) => SUP[4 * (base + k * rs) + 3] === 1;
+        // a collar ring on a stem thinner than COLLAR_UNSEEN is let go too: there the swell is under a millimetre
+        const plain = (k) => {
+          const w = SUP[4 * (base + k * rs) + 3];
+          return w === 1 || (w > 0 && k > 0 && k < m - 1 && drawn[base + k * rs] < COLLAR_UNSEEN);
+        };
         const shows = (k) => drawn[base + k * rs] > 0;
         const kept = [0];
         let a = 0;
@@ -459,7 +467,7 @@ try {
                 const off = Math.hypot(ax + dx * f - cen(vi), ay + dy * f - cen(vi, 1), az + dz * f - cen(vi, 2));
                 const r = drawn[vi];
                 const rLine = drawn[va] + (drawn[vc] - drawn[va]) * ((i - a) / (c - a));
-                if (off > Math.max(0.001, 0.25 * r) || Math.abs(r - rLine) > Math.max(0.0003, 0.1 * r)) ok = false;
+                if (off > Math.max(0.001, 0.3 * r) || Math.abs(r - rLine) > Math.max(0.0003, 0.12 * r)) ok = false;
               }
               if (!ok) break;
               b = c;
