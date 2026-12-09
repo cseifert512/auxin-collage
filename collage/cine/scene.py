@@ -28,6 +28,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -417,15 +418,25 @@ def basswood_material():
 
 
 def leaf_image(shape):
+    """The silhouette as a packed image. Its colour space is set before the pixels: setting it after regenerates a
+    generated image (black, opaque), which had made every leaf card a solid quad."""
     name = f"CINE_leaf_{shape}"
     img = bpy.data.images.get(name)
     if img is None:
-        px = LEAF.rgba(shape)
-        img = bpy.data.images.new(name, LEAF.N, LEAF.N, alpha=True)
-        img.pixels.foreach_set(px.ravel())
-        img.colorspace_settings.name = "Non-Color"
-        img.pack()
+        img = bpy.data.images.new(name, LEAF.N, LEAF.N, alpha=True, float_buffer=False)
+    img.colorspace_settings.name = "Non-Color"
+    img.alpha_mode = "STRAIGHT"
+    img.pixels.foreach_set(LEAF.rgba(shape).ravel())
+    img.update()
+    img.pack()
     return img
+
+
+def refresh_leaf_images():
+    for shape in LEAF.SHAPES:
+        leaf_image(shape)
+    a = np.array(bpy.data.images["CINE_leaf_ovate"].pixels[:]).reshape(LEAF.N, LEAF.N, 4)[..., 3].mean()
+    print(f"CINE leaf silhouettes: ovate covers {a:.2f} of its card")
 
 
 def leaf_material(name, taxon, tint):
@@ -744,7 +755,7 @@ def street_trees(H, site, rng, col):
 LOOKS = {
     # sun elevation and bearing (degrees; bearing is where the sun is, anticlockwise from east), haze density (1/m),
     # exposure, sun lamp strength and colour, sky strength
-    "golden": dict(elev=7.0, bearing=215.0, haze=0.0035, exposure=0.0, sun=4.5, sun_rgb=(1.0, 0.70, 0.45), sky=0.18, wet=0.0, look="AgX - Medium High Contrast"),
+    "golden": dict(elev=8.0, bearing=215.0, haze=0.002, exposure=1.0, sun=8.5, sun_rgb=(1.0, 0.64, 0.36), sky=0.25, wet=0.0, look="AgX - Medium High Contrast"),
     "overcast": dict(elev=35.0, bearing=200.0, haze=0.006, exposure=0.6, sun=0.0, sun_rgb=(1, 1, 1), sky=0.0, wet=1.0, look="AgX - Base Contrast", grey_sky=(0.80, 0.82, 0.84), grey_strength=1.4),
     "mist": dict(elev=2.5, bearing=120.0, haze=0.05, mist_h=4.0, exposure=0.4, sun=2.2, sun_rgb=(1.0, 0.72, 0.55), sky=0.10, wet=0.5, look="AgX - Base Contrast"),
     "blue": dict(elev=-4.0, bearing=290.0, haze=0.004, exposure=2.4, sun=0.0, sun_rgb=(1, 1, 1), sky=0.6, wet=0.2, look="AgX - Medium High Contrast", lamps=True),
@@ -897,6 +908,9 @@ def colour_management(look):
 
 
 def apply_look(look, site):
+    if not apply_look.__dict__.get("leaves"):
+        refresh_leaf_images()
+        apply_look.leaves = True
     world_for(look)
     sun_for(look)
     lamps(bool(LOOKS[look].get("lamps")), site)
@@ -1099,17 +1113,16 @@ def set_camera(spec):
 
 def clear_view(eye, at):
     """Hide the street trees that would stand in the camera's way (within 4 m of the line of sight, or 6 m of the eye)."""
-    col = bpy.data.collections.get("CINE_trees")
-    if not col:
-        return
+    objs = list(bpy.data.collections["CINE_trees"].objects) if bpy.data.collections.get("CINE_trees") else []
+    objs += [o for o in bpy.data.objects if o.name.startswith("HOL_tree")]
     seg = at - eye
     L2 = max(seg.length_squared, 1e-6)
-    for o in col.objects:
+    for o in objs:
         p = o.matrix_world.translation
         flat = Vector((p.x, p.y, min(max(p.z + 4.0, min(eye.z, at.z)), max(eye.z, at.z))))
         t = max(0.0, min(1.0, (flat - eye).dot(seg) / L2))
         d = (eye + seg * t - flat).length
-        o.hide_render = d < 4.0 or (p - eye).xy.length < 6.0
+        o.hide_render = d < 6.0 or (p - eye).xy.length < 12.0
 
 
 # --- render settings ---------------------------------------------------------------------------------------------------
@@ -1192,6 +1205,315 @@ def render_to(path):
     return time.time() - t0
 
 
+
+# --- surreal settings: the Bower alone in a clean landscape -------------------------------------------------------------
+
+SETTING_LOOKS = {
+    # a salt flat after rain at dusk: a few centimetres of still water to the horizon
+    "salt": dict(elev=0.8, bearing=165.0, haze=0.0008, exposure=1.1, sun=5.0, sun_rgb=(1.0, 0.52, 0.28), sky=0.6, wet=0.0, look="AgX - Medium High Contrast"),
+    # a rounded grass hilltop above a sea of cloud, early sun
+    "hill": dict(elev=6.0, bearing=200.0, haze=0.0015, exposure=1.0, sun=6.0, sun_rgb=(1.0, 0.75, 0.52), sky=0.4, wet=0.0, look="AgX - Medium High Contrast"),
+    # pale dunes, a low hard sun and one long shadow
+    "dunes": dict(elev=9.0, bearing=195.0, haze=0.0015, exposure=0.6, sun=6.5, sun_rgb=(1.0, 0.78, 0.58), sky=0.35, wet=0.0, look="AgX - Medium High Contrast"),
+    # a wide field of tall grass in dawn mist
+    "field": dict(elev=3.0, bearing=150.0, haze=0.03, mist_h=3.0, exposure=1.0, sun=3.0, sun_rgb=(1.0, 0.72, 0.52), sky=0.25, wet=0.3, look="AgX - Base Contrast"),
+}
+LOOKS.update(SETTING_LOOKS)
+
+
+def grid_mesh(name, half, n, height, col, mat):
+    xs = np.linspace(-half, half, n)
+    X, Y = np.meshgrid(xs, xs)
+    Z = height(X, Y)
+    verts = np.c_[X.ravel(), Y.ravel(), Z.ravel()]
+    idx = np.arange(n * n).reshape(n, n)
+    faces = np.c_[idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, 1:].ravel(), idx[1:, :-1].ravel()]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts.tolist(), [], faces.tolist())
+    me.shade_smooth() if hasattr(me, "shade_smooth") else None
+    o = bpy.data.objects.new(name, me)
+    o.data.materials.append(mat)
+    col.objects.link(o)
+    return o
+
+
+def _noise2(X, Y, scale, seed, octaves=4):
+    """Smooth value noise in numpy (bilinear lattice, summed octaves)."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros_like(X)
+    amp, tot = 1.0, 0.0
+    for o in range(octaves):
+        f = (2 ** o) / scale
+        G = rng.random((258, 258))
+        u, v = (X * f) % 256, (Y * f) % 256
+        i, j = u.astype(int), v.astype(int)
+        fu, fv = u - i, v - j
+        fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+        a = G[i, j] * (1 - fu) + G[i + 1, j] * fu
+        b = G[i, j + 1] * (1 - fu) + G[i + 1, j + 1] * fu
+        out += amp * (a * (1 - fv) + b * fv)
+        tot += amp
+        amp *= 0.5
+    return out / tot - 0.5
+
+
+def salt_material():
+    """Still water a few centimetres deep over a salt crust: a mirror, broken near the camera by the crust's polygon
+    ridges standing just proud, and dry pale patches."""
+    mat = bpy.data.materials.new("CINE_salt")
+    nodes, links = _nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs[0], out.inputs[0])
+    tc = nodes.new("ShaderNodeTexCoord")
+    vor = nodes.new("ShaderNodeTexVoronoi")
+    vor.feature = "DISTANCE_TO_EDGE"
+    vor.inputs["Scale"].default_value = 0.42
+    vor.inputs["Randomness"].default_value = 1.0
+    warp = nodes.new("ShaderNodeTexNoise")
+    warp.inputs["Scale"].default_value = 0.8
+    warp.inputs["Detail"].default_value = 4.0
+    links.new(tc.outputs["Object"], warp.inputs["Vector"])
+    wv = nodes.new("ShaderNodeVectorMath")
+    wv.operation = "MULTIPLY_ADD"
+    wv.inputs[1].default_value = (0.35, 0.35, 0.0)
+    links.new(warp.outputs["Color"], wv.inputs[0])
+    links.new(tc.outputs["Object"], wv.inputs[2])
+    links.new(wv.outputs[0], vor.inputs["Vector"])
+    grit = nodes.new("ShaderNodeTexNoise")
+    grit.inputs["Scale"].default_value = 9.0
+    links.new(tc.outputs["Object"], grit.inputs["Vector"])
+    width = _math(nodes, links, "MULTIPLY", grit.outputs["Fac"], 0.03)
+    ridge = _math(nodes, links, "SUBTRACT", 1.0, _math(nodes, links, "DIVIDE", vor.outputs["Distance"], width, clamp=True))
+    ridge = _math(nodes, links, "MULTIPLY", ridge, 0.55)
+    nz = nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 0.05
+    nz.inputs["Detail"].default_value = 3.0
+    links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    dry = _math(nodes, links, "GREATER_THAN", nz.outputs["Fac"], 0.66)
+    rough_mask = _math(nodes, links, "MAXIMUM", _math(nodes, links, "MULTIPLY", ridge, 0.8), dry)
+    links.new(_math(nodes, links, "ADD", 0.008, _math(nodes, links, "MULTIPLY", rough_mask, 0.6)), bsdf.inputs["Roughness"])
+    base = _mix(nodes, links, rough_mask, (0.16, 0.16, 0.155), (0.62, 0.60, 0.56))
+    links.new(base, bsdf.inputs["Base Color"])
+    bsdf.inputs["IOR"].default_value = 1.33
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.25
+    bump.inputs["Distance"].default_value = 0.01
+    rip = nodes.new("ShaderNodeTexNoise")
+    rip.inputs["Scale"].default_value = 3.0
+    links.new(tc.outputs["Object"], rip.inputs["Vector"])
+    links.new(_math(nodes, links, "ADD", _math(nodes, links, "MULTIPLY", ridge, 1.0), _math(nodes, links, "MULTIPLY", rip.outputs["Fac"], 0.02)), bump.inputs["Height"])
+    links.new(bump.outputs[0], bsdf.inputs["Normal"])
+    return mat
+
+
+def sand_material():
+    mat = bpy.data.materials.new("CINE_sand")
+    nodes, links = _nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs[0], out.inputs[0])
+    tc = nodes.new("ShaderNodeTexCoord")
+    wave = nodes.new("ShaderNodeTexWave")
+    wave.inputs["Scale"].default_value = 3.5
+    wave.inputs["Distortion"].default_value = 9.0
+    wave.inputs["Detail"].default_value = 2.0
+    links.new(tc.outputs["Object"], wave.inputs["Vector"])
+    nz = nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 0.4
+    links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    base = _mix(nodes, links, _math(nodes, links, "MULTIPLY", nz.outputs["Fac"], 0.6), (0.62, 0.50, 0.36), (0.72, 0.60, 0.45))
+    links.new(base, bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.92
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Distance"].default_value = 0.02
+    links.new(wave.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs[0], bsdf.inputs["Normal"])
+    return mat
+
+
+def turf_material():
+    """The hilltop's ground under the grass clumps: the hollow's own Poly Haven leafy_grass texture."""
+    mat = bpy.data.materials.new("CINE_turf")
+    nodes, links = _nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs[0], out.inputs[0])
+    folder = ASSETS / "polyhaven" / "textures" / "leafy_grass"
+    tc = nodes.new("ShaderNodeTexCoord")
+    mp = nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (0.7, 0.7, 0.7)
+    links.new(tc.outputs["Object"], mp.inputs[0])
+    for kind, sock in (("diff", "Base Color"), ("rough", "Roughness")):
+        t = nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(str(folder / f"leafy_grass_{kind}_1k.jpg"), check_existing=True)
+        if kind != "diff":
+            t.image.colorspace_settings.name = "Non-Color"
+        links.new(mp.outputs[0], t.inputs[0])
+        links.new(t.outputs[0], bsdf.inputs[sock])
+    return mat
+
+
+def cloud_sea(col, z0=-42.0, z1=-30.0):
+    """A sea of cloud below the hilltop: a slab of scattering volume with a noisy, billowing top."""
+    me = bpy.data.meshes.new("CINE_clouds")
+    x = 900.0
+    v = [(-x, -x, z0), (x, -x, z0), (x, x, z0), (-x, x, z0), (-x, -x, z1), (x, -x, z1), (x, x, z1), (-x, x, z1)]
+    f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    me.from_pydata(v, [], f)
+    o = bpy.data.objects.new("CINE_clouds", me)
+    col.objects.link(o)
+    mat = bpy.data.materials.new("CINE_clouds")
+    nodes, links = _nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    vol = nodes.new("ShaderNodeVolumePrincipled")
+    tc = nodes.new("ShaderNodeTexCoord")
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(tc.outputs["Object"], sep.inputs[0])
+    nz = nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 0.012
+    nz.inputs["Detail"].default_value = 6.0
+    nz.inputs["Roughness"].default_value = 0.55
+    links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    # height above the slab's floor, 0..1; the top of the cloud wanders with the noise
+    hgt = _math(nodes, links, "DIVIDE", _math(nodes, links, "SUBTRACT", sep.outputs["Z"], z0), z1 - z0)
+    top = _math(nodes, links, "ADD", 0.35, _math(nodes, links, "MULTIPLY", nz.outputs["Fac"], 0.9))
+    dens = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", top, hgt), 6.0, clamp=True)
+    links.new(_math(nodes, links, "MULTIPLY", dens, 0.12), vol.inputs["Density"])
+    vol.inputs["Anisotropy"].default_value = 0.5
+    vol.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1)
+    links.new(vol.outputs[0], out.inputs["Volume"])
+    o.data.materials.append(mat)
+    return o
+
+
+def build_setting(name, day):
+    """The Bower and its planting alone in one of the surreal settings; nothing of the hollow."""
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    rng = np.random.default_rng(5)
+    col = bpy.data.collections.new("CINE_setting")
+    bpy.context.scene.collection.children.link(col)
+    bower, _ = import_glb(SNAP / "bower.glb", "CINE_bower")
+    bower = [o for o in bower if o.type == "MESH"]
+    glulam_attributes(bower)
+    glulam_material()
+    basswood_material()
+    plants = []
+    gp = GROWTH / f"day-{int(day):04d}.glb"
+    if day and gp.exists():
+        plants, _ = import_glb(gp, "CINE_plants")
+        plants = [o for o in plants if o.type == "MESH"]
+        dress_plants(plants)
+    rig = bpy.data.objects.new("CINE_rig", None)
+    bpy.context.scene.collection.objects.link(rig)
+    T = tilt_matrix()
+    for o in bower + plants:
+        o.parent = rig
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        o.matrix_basis = T @ o.matrix_basis
+    if name == "salt":
+        grid_mesh("CINE_ground", 3000.0, 3, lambda X, Y: X * 0.0 + 0.012, col, salt_material())
+    elif name == "hill":
+        def hill(X, Y):
+            r = np.hypot(X, Y)
+            return -34.0 * (1 - np.exp(-(r / 60.0) ** 2)) + 0.25 * _noise2(X, Y, 9.0, 3) * np.clip(r / 12.0, 0, 1)
+        grid_mesh("CINE_ground", 260.0, 420, hill, col, turf_material())
+        cloud_sea(col)
+        pts = []
+        for rad, dens in ((14.0, 40.0), (45.0, 10.0)):
+            n = int(math.pi * rad * rad * dens)
+            a, r = rng.random(n) * 6.283, rad * np.sqrt(rng.random(n))
+            pts.append(np.c_[r * np.cos(a), r * np.sin(a)])
+        p = np.vstack(pts)
+        p = p[np.hypot(p[:, 0], p[:, 1]) > 0.4]
+        z = hill(p[:, 0], p[:, 1]) - 0.02
+        scatter("CINE_grass", np.c_[p, z], grass_sources(), col, scale=(0.9, 1.8), seed=9)
+    elif name == "dunes":
+        def dunes(X, Y):
+            r = np.hypot(X, Y)
+            d = 7.0 * _noise2(X * 0.8, Y * 1.6, 70.0, 11, 3) + 2.0 * np.sin(X * 0.05 + 1.5 * _noise2(X, Y, 40.0, 2))
+            return d * np.clip((r - 14.0) / 30.0, 0, 1) ** 2 + 0.15 * _noise2(X, Y, 6.0, 4, 2)
+        grid_mesh("CINE_ground", 700.0, 500, dunes, col, sand_material())
+    elif name == "field":
+        grid_mesh("CINE_ground", 1500.0, 300, lambda X, Y: 0.6 * _noise2(X, Y, 120.0, 8, 3) * np.clip(np.hypot(X, Y) / 30.0, 0, 1), col, turf_material())
+        pts = []
+        for rad, dens in ((12.0, 60.0), (40.0, 22.0), (90.0, 6.0)):
+            n = int(math.pi * rad * rad * dens)
+            a, r = rng.random(n) * 6.283, rad * np.sqrt(rng.random(n))
+            pts.append(np.c_[r * np.cos(a), r * np.sin(a)])
+        p = np.vstack(pts)
+        p = p[np.hypot(p[:, 0], p[:, 1]) > 0.6]
+        srcs = [o for o in library("grass_medium_02")]
+        scatter("CINE_grass", np.c_[p, np.zeros(len(p)) - 0.02], srcs, col, scale=(2.0, 3.2), seed=12)
+        print(f"CINE field grass points: {len(p)}")
+    bpy.context.view_layer.update()
+    print(f"CINE setting {name}: {len(bower)} members, {len(plants)} plant meshes")
+    return SimpleNamespace(c=np.zeros(2), piers={}), plants
+
+
+SETTING_CAMS = {
+    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 3.4)), lens=40, fstop=8.0),
+    "hill": dict(eye=Vector((17.0, -34.0, 6.0)), at=Vector((0.0, 0.0, 1.5)), lens=40, fstop=8.0),
+    "dunes": dict(eye=Vector((-14.0, -30.0, 2.2)), at=Vector((0.0, 0.0, 2.8)), lens=40, fstop=8.0),
+    "field": dict(eye=Vector((6.0, -22.0, 1.25)), at=Vector((0.0, 0.0, 3.0)), lens=35, fstop=2.8, focus=21.0),
+}
+
+
+# --- the Bower coming together ------------------------------------------------------------------------------------------
+
+def assembly_order():
+    d = json.loads((TOP / "drawings-in-code" / "scenes" / "six-bay-meadow-v2" / "assembly.json").read_text(encoding="utf-8"))
+    return d["members"]
+
+
+def member_objects():
+    col = bpy.data.collections.get("CINE_bower")
+    return {o.name[3:] if o.name.startswith("TM_") else o.name: o for o in (col.objects if col else [])}
+
+
+def assembly_state(k, arriving=0.0):
+    """Members 0..k-1 of the building order in place, member k (if arriving > 0) on its way in from its 'from'
+    offset (0 = at the start of its approach, 1 = settled), the rest absent. k = None: everything."""
+    order = assembly_order()
+    objs = member_objects()
+    T = tilt_matrix_cached()
+    missing = [m["id"] for m in order if m["id"] not in objs]
+    if missing:
+        print(f"CINE assembly: {len(missing)} members not found as objects, e.g. {missing[:3]}")
+    for i, m in enumerate(order):
+        o = objs.get(m["id"])
+        if o is None:
+            continue
+        if k is None or i < k:
+            o.hide_render = False
+            o.matrix_basis = T
+        elif i == k and arriving > 0:
+            u = arriving
+            e = 1 - (1 - u) ** 3  # comes in fast, settles
+            off = Vector(m.get("from", (0, 0, 1.5))) * (1 - e)
+            o.hide_render = False
+            o.matrix_basis = T @ Matrix.Translation(off)
+        else:
+            o.hide_render = True
+
+
+_T = []
+
+
+def tilt_matrix_cached():
+    if not _T:
+        _T.append(tilt_matrix())
+    return _T[0]
+
+
+def show_plants(on):
+    c = bpy.data.collections.get("CINE_plants")
+    if c:
+        c.hide_render = not on
+
+
 # --- build -------------------------------------------------------------------------------------------------------------
 
 def build(day, eyes_for, people=False):
@@ -1268,9 +1590,13 @@ def main():
     day = int(ARGS.get("day", 3415))
     folder = OUT / ARGS.get("folder", "stills")
     folder.mkdir(parents=True, exist_ok=True)
-    cams = sorted({c for _, c in shots} | ({move.split(":")[1]} if move else set()))
+    cams = sorted({sh[1] for sh in shots if sh[1] not in SETTING_CAMS} | ({move.split(":")[1]} if move else set()))
     take_lock()
-    if ARGS.get("blend"):
+    setting = ARGS.get("setting")
+    if setting:
+        site, _pl = build_setting(setting, day)
+        detail = (Vector((3.6, -4.6, 2.2)), Vector((1, -1, 0)))
+    elif ARGS.get("blend"):
         bpy.ops.wm.open_mainfile(filepath=str(ARGS["blend"]))
         H = load_hollow()
         site = H.land.Site(H.land.load_design(H.DESIGN))
@@ -1284,12 +1610,23 @@ def main():
     if ARGS.get("save") == "1":
         bpy.ops.wm.save_as_mainfile(filepath=str(OUT / f"scene-day{day:04d}.blend"), compress=True)
     timings = []
-    for look, cam in shots:
+    for shot in shots:
+        look, cam, extra = shot[0], shot[1], (shot[2] if len(shot) > 2 else "")
         apply_look(look, site)
-        spec = camera_preset("model" if look == "model" else cam, site, detail)
+        spec = SETTING_CAMS[cam] if cam in SETTING_CAMS else camera_preset("model" if look == "model" else cam, site, detail)
         set_camera(spec)
+        if extra.startswith("asm"):  # asm<k>[@<arriving 0..1>]: the building part-way, bare
+            k, _, u = extra[3:].partition("@")
+            assembly_state(int(k) if k != "all" else None, float(u or 0))
+            show_plants(False)
+        elif extra == "bare":
+            assembly_state(None)
+            show_plants(False)
+        else:
+            assembly_state(None)
+            show_plants(True)
         render_settings(engine, samples, pct)
-        path = folder / f"{tag_for(look, cam, engine, samples)}{ARGS.get('tag', '')}.png"
+        path = folder / f"{tag_for(look, cam, engine, samples)}{('-' + extra.replace('@', 'at')) if extra else ''}{ARGS.get('tag', '')}.png"
         secs = render_to(path)
         timings.append({"look": look, "cam": cam, "engine": engine, "samples": samples, "pct": pct, "seconds": round(secs, 1), "file": str(path)})
         print(f"CINE RENDERED {path.name} in {secs:.1f} s", flush=True)
