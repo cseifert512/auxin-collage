@@ -58,13 +58,20 @@ def take_lock():
         if time.time() - t0 < 1:
             print(f"waiting for the heavy lock ({LOCK.read_text(errors='ignore').strip()})", flush=True)
         time.sleep(3)
-    LOCK.write_text("cine", encoding="utf-8")
+    LOCK.write_text(f"cine (scene.py pid {os.getpid()})", encoding="utf-8")
+    HELD.append(True)
     atexit.register(drop_lock)
 
 
+HELD = []
+
+
 def drop_lock():
+    """Only a lock this process wrote (its pid in it) is removed."""
+    if not HELD:
+        return
     try:
-        if LOCK.exists() and LOCK.read_text(errors="ignore").strip().startswith("cine"):
+        if LOCK.exists() and f"pid {os.getpid()}" in LOCK.read_text(errors="ignore"):
             LOCK.unlink()
     except OSError:
         pass
@@ -795,7 +802,7 @@ def world_for(look):
         sky.sun_elevation = math.radians(L["elev"])
         sky.sun_rotation = math.radians(90.0 - L["bearing"])  # Blender: rotation about Z from +Y? set so the glow sits with the sun
         sky.air_density = 1.0
-        sky.aerosol_density = 2.0 if look in ("mist", "golden") else 1.0
+        sky.aerosol_density = {"mist": 2.0, "field": 2.0, "golden": 1.2}.get(look, 0.6)
         links.new(sky.outputs[0], bg.inputs["Color"])
         bg.inputs["Strength"].default_value = L["sky"]
     links.new(bg.outputs[0], out.inputs["Surface"])
@@ -1214,7 +1221,7 @@ SETTING_LOOKS = {
     # a rounded grass hilltop above a sea of cloud, early sun
     "hill": dict(elev=6.0, bearing=200.0, haze=0.0015, exposure=1.0, sun=6.0, sun_rgb=(1.0, 0.75, 0.52), sky=0.4, wet=0.0, look="AgX - Medium High Contrast"),
     # pale dunes, a low hard sun and one long shadow
-    "dunes": dict(elev=9.0, bearing=195.0, haze=0.0015, exposure=0.6, sun=6.5, sun_rgb=(1.0, 0.78, 0.58), sky=0.35, wet=0.0, look="AgX - Medium High Contrast"),
+    "dunes": dict(elev=6.0, bearing=158.0, haze=0.0012, exposure=-0.3, sun=7.0, sun_rgb=(1.0, 0.74, 0.52), sky=0.2, wet=0.0, look="AgX - Medium High Contrast"),
     # a wide field of tall grass in dawn mist
     "field": dict(elev=3.0, bearing=150.0, haze=0.03, mist_h=3.0, exposure=1.0, sun=3.0, sun_rgb=(1.0, 0.72, 0.52), sky=0.25, wet=0.3, look="AgX - Base Contrast"),
 }
@@ -1322,11 +1329,11 @@ def sand_material():
     nz = nodes.new("ShaderNodeTexNoise")
     nz.inputs["Scale"].default_value = 0.4
     links.new(tc.outputs["Object"], nz.inputs["Vector"])
-    base = _mix(nodes, links, _math(nodes, links, "MULTIPLY", nz.outputs["Fac"], 0.6), (0.62, 0.50, 0.36), (0.72, 0.60, 0.45))
+    base = _mix(nodes, links, _math(nodes, links, "MULTIPLY", nz.outputs["Fac"], 0.6), (0.55, 0.41, 0.27), (0.66, 0.52, 0.36))
     links.new(base, bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.92
     bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Strength"].default_value = 0.18
     bump.inputs["Distance"].default_value = 0.02
     links.new(wave.outputs["Fac"], bump.inputs["Height"])
     links.new(bump.outputs[0], bsdf.inputs["Normal"])
@@ -1351,11 +1358,14 @@ def turf_material():
         if kind != "diff":
             t.image.colorspace_settings.name = "Non-Color"
         links.new(mp.outputs[0], t.inputs[0])
-        links.new(t.outputs[0], bsdf.inputs[sock])
+        if kind == "diff":
+            links.new(_mix(nodes, links, 1.0, t.outputs[0], (0.55, 0.7, 0.4), "MULTIPLY"), bsdf.inputs[sock])
+        else:
+            links.new(t.outputs[0], bsdf.inputs[sock])
     return mat
 
 
-def cloud_sea(col, z0=-42.0, z1=-30.0):
+def cloud_sea(col, z0=-62.0, z1=-30.0):
     """A sea of cloud below the hilltop: a slab of scattering volume with a noisy, billowing top."""
     me = bpy.data.meshes.new("CINE_clouds")
     x = 900.0
@@ -1372,7 +1382,7 @@ def cloud_sea(col, z0=-42.0, z1=-30.0):
     sep = nodes.new("ShaderNodeSeparateXYZ")
     links.new(tc.outputs["Object"], sep.inputs[0])
     nz = nodes.new("ShaderNodeTexNoise")
-    nz.inputs["Scale"].default_value = 0.012
+    nz.inputs["Scale"].default_value = 0.018
     nz.inputs["Detail"].default_value = 6.0
     nz.inputs["Roughness"].default_value = 0.55
     links.new(tc.outputs["Object"], nz.inputs["Vector"])
@@ -1380,7 +1390,7 @@ def cloud_sea(col, z0=-42.0, z1=-30.0):
     hgt = _math(nodes, links, "DIVIDE", _math(nodes, links, "SUBTRACT", sep.outputs["Z"], z0), z1 - z0)
     top = _math(nodes, links, "ADD", 0.35, _math(nodes, links, "MULTIPLY", nz.outputs["Fac"], 0.9))
     dens = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", top, hgt), 6.0, clamp=True)
-    links.new(_math(nodes, links, "MULTIPLY", dens, 0.12), vol.inputs["Density"])
+    links.new(_math(nodes, links, "MULTIPLY", dens, 0.06), vol.inputs["Density"])
     vol.inputs["Anisotropy"].default_value = 0.5
     vol.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1)
     links.new(vol.outputs[0], out.inputs["Volume"])
@@ -1418,11 +1428,11 @@ def build_setting(name, day):
     elif name == "hill":
         def hill(X, Y):
             r = np.hypot(X, Y)
-            return -34.0 * (1 - np.exp(-(r / 60.0) ** 2)) + 0.25 * _noise2(X, Y, 9.0, 3) * np.clip(r / 12.0, 0, 1)
+            return -34.0 * (1 - np.exp(-(r / 80.0) ** 4)) + 0.25 * _noise2(X, Y, 9.0, 3) * np.clip(r / 12.0, 0, 1)
         grid_mesh("CINE_ground", 260.0, 420, hill, col, turf_material())
         cloud_sea(col)
         pts = []
-        for rad, dens in ((14.0, 40.0), (45.0, 10.0)):
+        for rad, dens in ((12.0, 45.0), (40.0, 22.0), (75.0, 6.0)):
             n = int(math.pi * rad * rad * dens)
             a, r = rng.random(n) * 6.283, rad * np.sqrt(rng.random(n))
             pts.append(np.c_[r * np.cos(a), r * np.sin(a)])
@@ -1433,7 +1443,7 @@ def build_setting(name, day):
     elif name == "dunes":
         def dunes(X, Y):
             r = np.hypot(X, Y)
-            d = 7.0 * _noise2(X * 0.8, Y * 1.6, 70.0, 11, 3) + 2.0 * np.sin(X * 0.05 + 1.5 * _noise2(X, Y, 40.0, 2))
+            d = 15.0 * _noise2(X * 0.8, Y * 1.6, 70.0, 11, 3) + 2.0 * np.sin(X * 0.05 + 1.5 * _noise2(X, Y, 40.0, 2))
             return d * np.clip((r - 14.0) / 30.0, 0, 1) ** 2 + 0.15 * _noise2(X, Y, 6.0, 4, 2)
         grid_mesh("CINE_ground", 700.0, 500, dunes, col, sand_material())
     elif name == "field":
@@ -1455,7 +1465,7 @@ def build_setting(name, day):
 
 SETTING_CAMS = {
     "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 3.4)), lens=40, fstop=8.0),
-    "hill": dict(eye=Vector((17.0, -34.0, 6.0)), at=Vector((0.0, 0.0, 1.5)), lens=40, fstop=8.0),
+    "hill": dict(eye=Vector((8.0, -23.0, 1.45)), at=Vector((0.0, 0.0, 2.2)), lens=35, fstop=5.6),
     "dunes": dict(eye=Vector((-14.0, -30.0, 2.2)), at=Vector((0.0, 0.0, 2.8)), lens=40, fstop=8.0),
     "field": dict(eye=Vector((6.0, -22.0, 1.25)), at=Vector((0.0, 0.0, 3.0)), lens=35, fstop=2.8, focus=21.0),
 }
