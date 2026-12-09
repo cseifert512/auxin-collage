@@ -33,8 +33,8 @@
  },
  "encode_x3": {
   "crf": 23,
-  "maxrate": "8.5M",
-  "bufsize": "17M"
+  "maxrate": "6.5M",
+  "bufsize": "13M"
  },
  "poster_beat": 20.5,
  "grounds": {
@@ -514,9 +514,7 @@
     0.49,
     0.75
    ],
-   "width": 0.62,
-   "margin": 7,
-   "fill": "ink"
+   "width": 0.62
   }
  ],
  "landing": [
