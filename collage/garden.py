@@ -169,7 +169,14 @@ picture. Everything in dots lies on the paper and keeps its slow wobble while it
 
 Opt-in, a film from a style folder: "film": {"frames": "out/styles/pen", ...} works as any film once the folder has
 its meta.json; while a style is still being made (frames/ but no meta.json yet) the frames made so far are used, each
-missing frame shown as the nearest made, with a note.
+missing frame shown as the nearest made, with a note. A meta.json with "partial": [...] (key frames only) works the
+same way, at the meta's scale.
+
+Opt-in, several films of one camera, switched by event:
+  "films": {"pen": {"frames": "out/styles/pen", "frames_close": "out/styles/pen-2x"}, ...}
+      # folders registered to the film's own (same frame count, same grid); "film" stays the default
+  {"beat": 3, "style": "pen"}           # from this beat the film's frame is drawn from that folder ("film" for the
+                                        # recipe's own film); with "holds" any single frame of any folder can be held
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -440,6 +447,9 @@ class Garden:
             if bg not in ("white", "alpha"):
                 raise SystemExit("film %s: background %r is neither white nor alpha" % (rel, bg))
             files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
+            if meta.get("partial"):                           # key frames only, as listed: each other frame stood in for by
+                have = sorted(int(h) for h in meta["partial"])   # the nearest one made; the meta's scale kept
+                files = [os.path.join(d, "frames", "%04d.png" % min(have, key=lambda h: (abs(h - i), h))) for i in range(n)]
             missing = [p for p in files if not os.path.exists(p)]
             if missing:
                 raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (rel, len(missing), n, missing[0]))
@@ -479,6 +489,13 @@ class Garden:
                      "step_mix": f.get("step_mix", 6), "dir": wide["dir"], "meta": wide["meta"], "outline": f.get("outline")}
         if close is not wide:
             self.film["close_dir"] = close["dir"]
+        self.film["styles"] = {}                              # opt-in: other folders registered to the same camera
+        for name, g in self.r.get("films", {}).items():
+            w_ = self.film_set(g["frames"], g.get("feather", f.get("feather", 0.04)))
+            c_ = self.film_set(g["frames_close"], g.get("feather", f.get("feather", 0.04))) if g.get("frames_close") else w_
+            if w_["n"] != n or c_["n"] != n:
+                raise SystemExit("films %s: %d and %d frames, the film has %d" % (name, w_["n"], c_["n"], n))
+            self.film["styles"][name] = {"wide": w_, "close": c_}
 
     def film_frame(self, bt, i):
         """Which film frame shows on reel frame i: an index, or (a, b, w) across a listed step, where the
@@ -501,21 +518,22 @@ class Garden:
                 return (st - 1, st, round(u * u * (3 - 2 * u), 3))
         return int(min(f["n"] - 1, max(0, round(p))))
 
-    def film_transform(self, view):
+    def film_transform(self, view, style=None):
         """(frame set, scale, x offset, y offset): film frame px to master px. No view: the hero's own
         transform; a view (cx, cy, w in shares of the film frame): that crop filling the frame's width."""
+        sets = self.film["styles"][style] if style else self.film
         if view is None:
-            s = self.film["wide"]
+            s = sets["wide"]
             q = self.k / s["scale"]
             return s, q, self.box_ox, self.box_oy
-        s = self.film["close"]
+        s = sets["close"]
         fw, fh = s["size"]
         cx, cy, w = view
         q = self.W / (w * fw)
         return s, q, self.W / 2 - q * cx * fw, self.H / 2 - q * cy * fh
 
-    def lay_film(self, canvas, idx, view=None):
-        s, q, tx, ty = self.film_transform(view)
+    def lay_film(self, canvas, idx, view=None, style=None):
+        s, q, tx, ty = self.film_transform(view, style)
         fw, fh = s["size"]
         # only the part of the film frame that lands on the canvas, with a margin for the filter
         x0 = max(0, int(np.floor(-tx / q)) - 4); y0 = max(0, int(np.floor(-ty / q)) - 4)
@@ -1094,7 +1112,7 @@ class Garden:
                     leads.append((round(self.at_beat(bt, self.nbeats + b0) * self.fps), nframes, e, True))
         for i in range(nframes):
             ground, bower, placed, last_land = "paper", "hero", [], None
-            view = None
+            view, style = None, None
             prev_ground, last_f = "paper", None
             fig, variant = self.fig0, "planted"              # opt-in: another figure in the Bower's place
             stg, stf, stc = [], None, {}                     # opt-in: stippled grounds (stacked), figure, cards
@@ -1103,6 +1121,10 @@ class Garden:
                     break
                 if f != last_f:                              # the ground showing just before this beat
                     prev_ground, last_f = ground, f
+                if "style" in e:                             # opt-in: the film drawn from another of the recipe's "films"
+                    style = None if e["style"] in (None, "film") else e["style"]
+                    if style and style not in self.r.get("films", {}):
+                        raise SystemExit("event at beat %g: no film called %r in the recipe's films" % (e["beat"], style))
                 if "view" in e:                              # the film seen whole, or a crop of it
                     view = None if e["view"] in (None, "wide") else tuple(e["view"])
                 if "figure" in e:                            # opt-in: the central figure changes (one at a time)
@@ -1244,7 +1266,7 @@ class Garden:
                     acc += ps["frames"]
             cyc = (i // self.boil_every) % 3 if self.boil else 0
             if bower == "film":
-                bower = ("film", self.film_frame(bt, i), view)
+                bower = ("film", self.film_frame(bt, i), view) + ((style,) if style else ())
             key = (ground, bower, tuple(sorted(placed, key=order.index)), landing, cyc)
             keys.append(key + (tuple(overlays),) if overlays else key)   # a sixth part only when something is in dots
         return keys
@@ -1278,7 +1300,7 @@ class Garden:
             if layer[pid] == "back":
                 self.put(canvas, pid, landing, cyc, i)
         if bower[0] == "film":
-            self.lay_film(canvas, bower[1], bower[2])
+            self.lay_film(canvas, bower[1], bower[2], *bower[3:])
         elif bower[0] == "none":
             pass
         elif bower[0] == "fig":
@@ -1597,6 +1619,10 @@ def credits(G, out, cache):
         cr["stipple"] = "a port of the website's stipple field (styles.py), drawn here frame by frame"
     if G.film:
         cr["bower_film"] = {"frames": G.film["dir"], "meta": G.film["meta"]}
+        if G.film.get("styles"):                             # opt-in: the other folders of the same camera, as made
+            cr["bower_films"] = {k: {"frames": v["wide"]["dir"], "frames_close": v["close"]["dir"], "style": v["wide"]["meta"].get("style"),
+                                     "made_from": v["wide"]["meta"].get("made_from"), "partial_close": v["close"]["meta"].get("partial")}
+                                 for k, v in G.film["styles"].items()}
     if G.cut:
         cr["song_cut"] = G.cut
     if "beats_file" in G.r:                                  # opt-in, so credits for existing recipes are unchanged

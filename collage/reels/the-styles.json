@@ -1,0 +1,412 @@
+{
+ "view": "garden",
+ "song": "music/Smoke and Retribution - Flume, Vince Staples, KUCKA.mp3",
+ "beats_file": "beats/smoke-and-retribution-flume.json",
+ "song_start_beat": 216,
+ "beats": 16,
+ "loop_audio": true,
+ "encode": {
+  "crf": 21,
+  "maxrate": "13M",
+  "bufsize": "26M"
+ },
+ "encode_x3": {
+  "crf": 23,
+  "maxrate": "8.5M",
+  "bufsize": "17M"
+ },
+ "poster_beat": 15.5,
+ "strip": {
+  "beat": 12.5,
+  "frames": 16
+ },
+ "caption_lines": [
+  "One timber Bower from the building model, its climbers grown in our plant simulator, drawn in six hands from one camera; nothing AI-generated.",
+  "Cut on the half-beat."
+ ],
+ "frame": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "master": 2,
+ "paper": [
+  236,
+  233,
+  226
+ ],
+ "seed": 4,
+ "boil": 0,
+ "boil_every": 4,
+ "bower": {
+  "building": "bldg-patches",
+  "bower_width": 0.9,
+  "centre": [
+   0.48,
+   0.5
+  ]
+ },
+ "film": {
+  "frames": "out/growth/six-bay-meadow-v2-rising",
+  "frames_close": "out/growth/six-bay-meadow-v2-rising-2x",
+  "feather": 0.04,
+  "holds": [
+   [
+    1,
+    0
+   ],
+   [
+    1.5,
+    0
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2.5,
+    0
+   ],
+   [
+    3,
+    20
+   ],
+   [
+    3.5,
+    36
+   ],
+   [
+    4,
+    51
+   ],
+   [
+    4.5,
+    51
+   ],
+   [
+    5,
+    51
+   ],
+   [
+    5.5,
+    66
+   ],
+   [
+    6,
+    80
+   ],
+   [
+    6.5,
+    96
+   ],
+   [
+    7,
+    96
+   ],
+   [
+    7.5,
+    96
+   ],
+   [
+    8,
+    110
+   ],
+   [
+    8.5,
+    122
+   ],
+   [
+    9,
+    122
+   ],
+   [
+    9.5,
+    122
+   ],
+   [
+    10,
+    132
+   ],
+   [
+    10.5,
+    141
+   ],
+   [
+    11,
+    141
+   ],
+   [
+    11.5,
+    141
+   ],
+   [
+    12,
+    146
+   ],
+   [
+    12.5,
+    148
+   ],
+   [
+    13,
+    150
+   ],
+   [
+    13.5,
+    150
+   ],
+   [
+    14,
+    150
+   ],
+   [
+    14.5,
+    150
+   ],
+   [
+    15,
+    150
+   ]
+  ]
+ },
+ "films": {
+  "pen": {
+   "frames": "out/styles/pen",
+   "frames_close": "out/styles/pen-2x"
+  },
+  "cyanotype": {
+   "frames": "out/styles/cyanotype",
+   "frames_close": "out/styles/cyanotype-2x"
+  },
+  "cutpaper": {
+   "frames": "out/styles/cutpaper",
+   "frames_close": "out/styles/cutpaper-2x"
+  },
+  "stipple": {
+   "frames": "out/styles/stipple",
+   "frames_close": "out/styles/stipple-2x"
+  },
+  "riso": {
+   "frames": "out/styles/riso",
+   "frames_close": "out/styles/riso-2x"
+  },
+  "graphite": {
+   "frames": "out/styles/graphite",
+   "frames_close": "out/styles/graphite-2x"
+  }
+ },
+ "grounds": {},
+ "plants": [],
+ "cards": [
+  {
+   "id": "bower",
+   "image": "brand/bower-wordmark.png",
+   "at": [
+    0.48,
+    0.79
+   ],
+   "width": 0.64,
+   "margin": 7,
+   "fill": "ink"
+  }
+ ],
+ "events": [
+  {
+   "beat": 1,
+   "bower": "film"
+  },
+  {
+   "beat": 1,
+   "style": "pen",
+   "view": "wide"
+  },
+  {
+   "beat": 1.5,
+   "style": "pen",
+   "view": [
+    0.445,
+    0.64,
+    0.09
+   ]
+  },
+  {
+   "beat": 2,
+   "style": "cyanotype",
+   "view": [
+    0.48,
+    0.5,
+    0.3
+   ]
+  },
+  {
+   "beat": 2.5,
+   "style": "cyanotype",
+   "view": [
+    0.5,
+    0.355,
+    0.13
+   ]
+  },
+  {
+   "beat": 3,
+   "style": "pen",
+   "view": "wide"
+  },
+  {
+   "beat": 3.5,
+   "style": "pen",
+   "view": "wide"
+  },
+  {
+   "beat": 4,
+   "style": "cutpaper",
+   "view": "wide"
+  },
+  {
+   "beat": 4.5,
+   "style": "cutpaper",
+   "view": [
+    0.345,
+    0.47,
+    0.11
+   ]
+  },
+  {
+   "beat": 5,
+   "style": "riso",
+   "view": "wide"
+  },
+  {
+   "beat": 5.5,
+   "style": "riso",
+   "view": "wide"
+  },
+  {
+   "beat": 6,
+   "style": "riso",
+   "view": "wide"
+  },
+  {
+   "beat": 6.5,
+   "style": "cyanotype",
+   "view": [
+    0.48,
+    0.5,
+    0.3
+   ]
+  },
+  {
+   "beat": 7,
+   "style": "cyanotype",
+   "view": [
+    0.445,
+    0.64,
+    0.09
+   ]
+  },
+  {
+   "beat": 7.5,
+   "style": "graphite",
+   "view": "wide"
+  },
+  {
+   "beat": 8,
+   "style": "graphite",
+   "view": "wide"
+  },
+  {
+   "beat": 8.5,
+   "style": "stipple",
+   "view": "wide"
+  },
+  {
+   "beat": 9,
+   "style": "stipple",
+   "view": [
+    0.5,
+    0.355,
+    0.13
+   ]
+  },
+  {
+   "beat": 9.5,
+   "style": "pen",
+   "view": "wide"
+  },
+  {
+   "beat": 10,
+   "style": "pen",
+   "view": "wide"
+  },
+  {
+   "beat": 10.5,
+   "style": "cutpaper",
+   "view": [
+    0.69,
+    0.47,
+    0.12
+   ]
+  },
+  {
+   "beat": 11,
+   "style": "cutpaper",
+   "view": "wide"
+  },
+  {
+   "beat": 11.5,
+   "style": "riso",
+   "view": "wide"
+  },
+  {
+   "beat": 12,
+   "style": "riso",
+   "view": "wide"
+  },
+  {
+   "beat": 12.5,
+   "style": "graphite",
+   "view": "wide"
+  },
+  {
+   "beat": 13,
+   "style": "cyanotype",
+   "view": [
+    0.48,
+    0.5,
+    0.3
+   ]
+  },
+  {
+   "beat": 13.5,
+   "style": "stipple",
+   "view": "wide"
+  },
+  {
+   "beat": 14,
+   "style": "film",
+   "view": [
+    0.5,
+    0.355,
+    0.13
+   ]
+  },
+  {
+   "beat": 14.5,
+   "style": "film",
+   "view": [
+    0.445,
+    0.64,
+    0.09
+   ]
+  },
+  {
+   "beat": 15,
+   "style": "film",
+   "view": "wide"
+  },
+  {
+   "beat": 15,
+   "land": "bower"
+  }
+ ]
+}
