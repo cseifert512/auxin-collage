@@ -22,8 +22,12 @@ import {
   vineRoutine,
   wisteriaRoutine,
 } from './scenarios.ts';
-import { STEMS_LED_UP } from '../vocab.ts';
-import type { GardenerEvent, Planting, Scenario, TrainingPlan } from './types.ts';
+import { v3 } from '../math/vec3.ts';
+import { CUT_STUB, JOIN_BARK, JOIN_HELD_BY, JOIN_METHOD, STEMS_LED_UP, TIE_RELEASE } from '../vocab.ts';
+import { refuseAcrossTaxa } from './joins.ts';
+import { param } from './model.ts';
+import type { BindPlan, CutPlan, GardenerEvent, Planting, Scenario, TrainingPlan } from './types.ts';
+import { inWindow } from './windows.ts';
 import type { Viewpoint } from './view.ts';
 
 export const plantingPlanSchema = z.strictObject({
@@ -51,6 +55,66 @@ export const plantingPlanSchema = z.strictObject({
       }),
     )
     .min(1),
+  /**
+   * Binds the gardener is to make between stems, so that they grow into one piece of wood (docs/LIVING_STRUCTURE_JOINS.md).
+   * Each names two plants of one taxon, or one plant twice for two of its own stems, and a place. The gardener comes on
+   * `date` (a day of the year in the taxon's dormant season, default `BIND_VISIT`) of `year`, binds the stem of each
+   * that comes nearest the place where both are within `reachM` of it, and comes back on the same day each year until
+   * they are. How the stems are brought together is the plant library's three words, by default crossed, tied, the
+   * bark left: what the Munich test field made and measured.
+   */
+  binds: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        plants: z.tuple([z.string().min(1), z.string().min(1)]),
+        /** Where, in the Bower's frame: x east, y north, z up, metres. */
+        at: z.tuple([z.number(), z.number(), z.number()]),
+        how: z.enum(JOIN_METHOD).optional(),
+        heldBy: z.enum(JOIN_HELD_BY).optional(),
+        bark: z.enum(JOIN_BARK).optional(),
+        /** The calendar year of the first visit. */
+        year: z.number().int(),
+        /** The day of the visit, MM-DD. */
+        date: z.string().regex(/^\d{2}-\d{2}$/, 'a day of the year is MM-DD: 02-01').optional(),
+        /** How far from the place a stem may be and still be drawn to it, m. Default `BIND_REACH_M`. */
+        reachM: z.number().positive().max(1).optional(),
+        /** For a tied join: the size of stem the tie is put on to hold, and when it is loosened or taken off. */
+        tie: z
+          .strictObject({
+            /** The diameter of stem it holds without pressing, mm. Left out: snug over the thicker stem on the day. */
+            holdsMm: z.number().positive().optional(),
+            /** Loosened, it is put back to hold stems up to `holdsMm`; left out, with the room it was first given. */
+            loosen: z.strictObject({ afterSeasons: z.number().int().positive(), release: z.enum(TIE_RELEASE), holdsMm: z.number().positive().optional() }).optional(),
+          })
+          .optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * Cuts the gardener is to make at named places (`cut_at`; docs/LIVING_STRUCTURE_JOINS.md, "The gardener's acts", cut at
+   * a place): one stem of `plant` cut through on `date` (MM-DD, default `CUT_VISIT`) of `year`. The stem is the plant's
+   * stem at the join `stemAt` names (a bind of this plan), or else its stem nearest `at`, or else its first main stem.
+   * The cut is at the first point of that stem, from its foot, at `heightM` above the plant's root station, or at its
+   * point nearest `at`: one of the two. What it removes is what is left with no way down to roots; a way down may pass
+   * through a join once it conducts. The stub below is `left` to shoot again (the default) or `taken_out` with its roots.
+   */
+  cuts: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        plant: z.string().min(1),
+        year: z.number().int(),
+        date: z.string().regex(/^\d{2}-\d{2}$/, 'a day of the year is MM-DD: 01-20').optional(),
+        stemAt: z.string().min(1).optional(),
+        heightM: z.number().min(0).optional(),
+        at: z.tuple([z.number(), z.number(), z.number()]).optional(),
+        /** With `at`: how far from the place the stem may be, m. Default `BIND_REACH_M`. */
+        reachM: z.number().positive().max(1).optional(),
+        stub: z.enum(CUT_STUB).optional(),
+      }),
+    )
+    .optional(),
 });
 export type PlantingPlan = z.infer<typeof plantingPlanSchema>;
 
@@ -123,6 +187,79 @@ export function routineEvents(routine: ModelledRoutine, plantId: string, plantin
   }
 }
 
+/**
+ * The day a planned bind is made on where the plan does not say: the first of February, in the middle of the dormant
+ * season of a tree that leafs in spring. A gardener's choice of a winter visit, not a figure about plants; it is
+ * checked against the taxon's own dates (`phenology.leafFallDoy` and `phenology.budburstDoy`) and refused where it
+ * falls while the plant is in leaf.
+ */
+export const BIND_VISIT = '02-01';
+/**
+ * How far from a planned bind's place a stem may stand and still be drawn to it and tied, where the plan does not say:
+ * a tenth of a metre, a short pull by hand on a young rod. A decision about the job, not a figure about plants.
+ */
+export const BIND_REACH_M = 0.1;
+
+/** A planned bind as the engine takes it, checked against the plants of the plan. */
+function bindOf(plan: PlantingPlan, b: NonNullable<PlantingPlan['binds']>[number], taxa: Growable, plantingYear: number): GardenerEvent {
+  const where = `planting plan "${plan.name}", bind "${b.id}"`;
+  const plants = b.plants.map((id) => {
+    const p = plan.plants.find((q) => q.plantId === id);
+    if (!p) throw new Error(`${where}: there is no plant "${id}" in the plan`);
+    return p;
+  });
+  refuseAcrossTaxa(b.id, plants[0]!, plants[1]!);
+  const heldBy = b.heldBy ?? 'tied';
+  if (heldBy !== 'tied' && b.tie) throw new Error(`${where}: a ${heldBy} join has no tie to fit or loosen`);
+  if (b.year < plantingYear) throw new Error(`${where}: ${b.year} is before the plants go in, in ${plantingYear}`);
+  const date = `${b.year}-${b.date ?? BIND_VISIT}`;
+  const { model } = taxa.get(plants[0]!.taxonId)!;
+  const doy = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${b.year}-01-01T00:00:00Z`)) / 86400000) + 1;
+  const fallEnd = param(model, 'phenology.leafFallDoy')[1];
+  const budburst = param(model, 'phenology.budburstDoy');
+  if (!Number.isFinite(doy) || !inWindow([fallEnd + 1, budburst - 1], doy)) {
+    throw new Error(`${where}: ${date} is not in the dormant season of ${plants[0]!.taxonId}, which runs from the end of its leaf fall (day ${fallEnd} of the year) to its budburst (day ${budburst}). Bind in winter`);
+  }
+  const bind: BindPlan = {
+    id: b.id,
+    plants: [b.plants[0], b.plants[1]],
+    at: v3(...b.at),
+    way: { how: b.how ?? 'crossed', heldBy, bark: b.bark ?? 'left' },
+    reachM: b.reachM ?? BIND_REACH_M,
+    ...(b.tie?.holdsMm !== undefined ? { tieHoldsMm: b.tie.holdsMm } : {}),
+    ...(b.tie?.loosen ? { loosen: { afterSeasons: b.tie.loosen.afterSeasons, release: b.tie.loosen.release, ...(b.tie.loosen.holdsMm !== undefined ? { holdsMm: b.tie.loosen.holdsMm } : {}) } } : {}),
+  };
+  return { id: `bind:${b.id}`, date, type: 'bind', plantId: b.plants[0], bind };
+}
+
+/**
+ * The day a planned cut is made on where the plan does not say: the first of February, in the dormant season, as for a
+ * bind. A gardener's choice of a winter visit, not a figure about plants.
+ */
+export const CUT_VISIT = BIND_VISIT;
+
+/** A planned cut as the engine takes it, checked against the plants and binds of the plan. */
+function cutOf(plan: PlantingPlan, c: NonNullable<PlantingPlan['cuts']>[number], plantingYear: number): GardenerEvent {
+  const where = `planting plan "${plan.name}", cut "${c.id}"`;
+  if (!plan.plants.some((p) => p.plantId === c.plant)) throw new Error(`${where}: there is no plant "${c.plant}" in the plan`);
+  if ((c.heightM === undefined) === (c.at === undefined)) throw new Error(`${where}: say where on the stem with one of heightM (a height above the plant's foot) or at (a place)`);
+  if (c.stemAt !== undefined) {
+    const bind = plan.binds?.find((b) => b.id === c.stemAt);
+    if (!bind) throw new Error(`${where}: stemAt names "${c.stemAt}", which is not a bind of the plan`);
+    if (!bind.plants.includes(c.plant)) throw new Error(`${where}: the bind "${c.stemAt}" does not bind a stem of ${c.plant}`);
+  }
+  if (c.year < plantingYear) throw new Error(`${where}: ${c.year} is before the plants go in, in ${plantingYear}`);
+  const cut: CutPlan = {
+    id: c.id,
+    ...(c.stemAt !== undefined ? { stemAt: c.stemAt } : {}),
+    ...(c.heightM !== undefined ? { heightM: c.heightM } : {}),
+    ...(c.at ? { at: v3(...c.at) } : {}),
+    reachM: c.reachM ?? BIND_REACH_M,
+    stub: c.stub ?? 'left',
+  };
+  return { id: `cut:${c.id}`, date: `${c.year}-${c.date ?? CUT_VISIT}`, type: 'cut_at', plantId: c.plant, cut };
+}
+
 export interface PlantingOptions {
   taxa: Growable;
   plantingYear?: number;
@@ -156,6 +293,20 @@ export function plantingOn(bower: Bower, plan: PlantingPlan, options: PlantingOp
     const routine = MODELLED_ROUTINE[p.taxonId];
     if (routine) events.push(...routineEvents(routine, p.plantId, plantingYear, years, taxon.model));
     if (annual) events.push(...annualRoutine(p.plantId, plantingYear, years));
+  }
+  // a bind the plan names is made whatever the care: it is the plan's, not a routine's
+  const bindIds = new Set<string>();
+  for (const b of plan.binds ?? []) {
+    if (bindIds.has(b.id)) throw new Error(`planting plan "${plan.name}": the bind id "${b.id}" is used twice`);
+    bindIds.add(b.id);
+    events.push(bindOf(plan, b, taxa, plantingYear));
+  }
+  // and so is a cut it names
+  const cutIds = new Set<string>();
+  for (const c of plan.cuts ?? []) {
+    if (cutIds.has(c.id)) throw new Error(`planting plan "${plan.name}": the cut id "${c.id}" is used twice`);
+    cutIds.add(c.id);
+    events.push(cutOf(plan, c, plantingYear));
   }
   return { name: `${plan.name} on ${bower.name}, ${care}`, start: `${plantingYear}-03-01`, seed, bower, taxa, plantings, events, viewpoints: [...viewpoints], ...(site ? { site } : {}) };
 }

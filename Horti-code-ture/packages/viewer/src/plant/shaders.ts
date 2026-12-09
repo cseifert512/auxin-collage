@@ -31,6 +31,9 @@
 //   gloss         from the roughness the taxon's look gives a surface. A leaf's
 //                 underside is matt whatever its upper side is, and no leaf is
 //                 a mirror at a grazing angle
+//   two faces     a leaf's underside is paler and greyer than its upper side
+//                 (LeafAsset.underside), and a blade seen near edge-on is lit
+//                 at its margin: the look of a thickness the sheet does not have
 //   wood          a stem is shaded where it lies against its support
 // How much light comes through is the look's `translucency`; nothing else
 // about a taxon is known here.
@@ -42,6 +45,8 @@
 import * as THREE from 'three';
 import { CLOCK_GLSL, clock } from './adapter.ts';
 import type { LeafPalette, Triple, WoodLook } from './look.ts';
+import { JOIN_FRAGMENT_GLSL, JOIN_GLSL, JOIN_VERTEX_GLSL, joinUniforms } from './joins.ts';
+import { RING_GLSL } from './wood.ts';
 
 export const shared = {
   uTime: { value: 0 },
@@ -95,41 +100,75 @@ interface Program {
   world: string;
   fragHead?: string;
   fragColor?: string;
+  /** Spliced in after three.js has worked out the normal at a pixel (bump map included). */
+  fragNormal?: string;
+  /** Spliced in at the start of the fragment stage, where a pixel may still be thrown away. */
+  fragBegin?: string;
 }
 
-export type ProgramKind = 'wood' | 'leaf' | 'flower' | 'fruit' | 'appendage' | 'litter';
+export type ProgramKind = 'wood' | 'leaf' | 'flower' | 'fruit' | 'appendage' | 'litter' | 'band';
 
 const PROGRAMS: Record<ProgramKind, Program> = {
   // ---- stems: there or not, and how thick, by the adapter's clock -------------
   wood: {
     head: /* glsl */ `
       attribute vec4 aLife;    // day born, day removed, radius at the end of the run (m), furrow depth
-      attribute vec4 aSup;     // direction away from the support (zero if unsupported), radius scale
+      attribute vec4 aSup;     // direction away from the support (zero if unsupported), how the ring is drawn (wood.ts, ring)
       attribute vec4 aAnchor;  // base of the stem, phase
+      attribute float aJoin;   // 0, or the join a ring is near and the stem's part in it (wood.ts, joins.ts)
       uniform vec2 uFurrowDays, uSwayDays;  // the taxon's: ages over which furrows deepen and a stem stiffens
       uniform float uFurrow;                // the taxon's: how deep its furrows get
       varying float vAge;
       varying float vContact;               // 1 on the side of the stem that lies against its support
+      varying float vCut;                   // 1 on a cut face that shows
+      flat varying float vJoin;             // aJoin, for the fragment stage
+      varying vec3 vJoinP;                  // where the bark is drawn, before the wind: a join's closing is decided there
+      ${RING_GLSL}
+      ${JOIN_GLSL}
+      ${JOIN_VERTEX_GLSL}
+      // where a ring vertex is drawn on the day, and its normal
+      vec3 hortiWood( out vec3 n ) {
+        float age = uDay - aLife.x;
+        float alive = stemPresent( aLife.x, aLife.y );
+        float r = stemRadius( aLife.x, aLife.z );
+        vec3 centre = position + aSup.xyz * r;
+        // bark furrows deepen with age and only ever cut inwards
+        float furrow = max( 0.1, 1.0 - aLife.w * uFurrow * smoothstep( uFurrowDays.x, uFurrowDays.y, age ) );
+        // its collar, where it joins its bearer, is a ring drawn wider than the stem (wood.ts)
+        float scale = woodRingScale( aSup.w );
+        n = normal;
+        if ( aJoin > 0.5 ) return hortiJoined( aJoin, centre, r, scale, furrow, alive, n );
+        return centre + normal * ( r * scale * furrow * alive );
+      }
     `,
     // position is where the stem TOUCHES its support. The centre stands one
     // radius out from there, so the stem thickens away from the structure,
     // never into it.
+    // (worked out once, in hortiWood, where the normal is: a depth material has no normal and works it out here)
     begin: /* glsl */ `
+      #ifndef HORTI_WOOD_DONE
+      vec3 hortiN;
+      vec3 hortiP = hortiWood( hortiN );
+      #endif
       float age = uDay - aLife.x;
       float alive = stemPresent( aLife.x, aLife.y );
-      float r = stemRadius( aLife.x, aLife.z );
-      vec3 centre = position + aSup.xyz * r;
-      // bark furrows deepen with age and only ever cut inwards
-      float skin = r * aSup.w * max( 0.1, 1.0 - aLife.w * uFurrow * smoothstep( uFurrowDays.x, uFurrowDays.y, age ) );
-      vec3 transformed = centre + normal * ( skin * alive );
+      vec3 transformed = hortiP;
+      vJoin = aJoin;
+      vJoinP = hortiP;
+      vCut = woodRingCut( aSup.w, alive );
       vAge = age;
       vContact = max( 0.0, -dot( normal, aSup.xyz ) );
     `,
     world: /* glsl */ `
       float flex = 1.0 - smoothstep( uSwayDays.x, uSwayDays.y, uDay - aLife.x );
-      vec3 wOff = offSupport( hostOffset( position, aAnchor.xyz, aAnchor.w, flex ), aSup.xyz );
+      vec3 hortiSway = hostOffset( position, aAnchor.xyz, aAnchor.w, flex );
+      if ( aJoin > 0.5 ) hortiSway = hortiJoinSway( aJoin, hortiSway, flex );
+      vec3 wOff = offSupport( hortiSway, aSup.xyz );
     `,
-    fragHead: /* glsl */ `varying float vAge; varying float vContact; uniform vec2 uGreenDays, uBrownDays; uniform vec3 uWoodYoung, uWoodMature, uWoodOld;`,
+    fragHead: /* glsl */ `varying float vAge; varying float vContact; varying float vCut; flat varying float vJoin; varying vec3 vJoinP; uniform vec2 uGreenDays, uBrownDays; uniform vec3 uWoodYoung, uWoodMature, uWoodOld;
+      ${CLOCK_GLSL}
+      ${JOIN_GLSL}`,
+    fragBegin: JOIN_FRAGMENT_GLSL,
     // young shoot -> smooth mature bark -> old bark, in the taxon's colours (WoodLook)
     fragColor: /* glsl */ `
       {
@@ -142,7 +181,13 @@ const PROGRAMS: Record<ProgramKind, Program> = {
         diffuseColor.rgb = mix( mix( grey, brown, mid ), green, yng );
         // little light reaches the side of a stem that lies against timber or cable
         diffuseColor.rgb *= 1.0 - 0.45 * vContact * vContact * vContact * vContact;
+        // a cut face is the pale wood inside the bark, the same for every taxon: a look, not a measurement
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.5, 0.38, 0.2 ), step( 0.5, vCut ) );
       }
+    `,
+    // and flat, as a saw leaves it: the face's own normal, not the bark's
+    fragNormal: /* glsl */ `
+      if ( vCut > 0.5 ) normal = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
     `,
   },
 
@@ -150,7 +195,7 @@ const PROGRAMS: Record<ProgramKind, Program> = {
   leaf: {
     head: /* glsl */ `
       attribute vec4 aPart;
-      attribute vec4 aState;  // expansion, autumn colour, fall (unused: the data gives a leaf's last day, not its falling), -
+      attribute vec4 aState;  // expansion, autumn colour, fall (unused: the data gives a leaf's last day, not its falling), blade width less one (LeafPose.breadth)
       attribute vec4 aHost;   // base of the bearing stem, stem phase
       attribute vec4 aSup;    // the stem's direction away from its support, how freely it sways
       attribute vec4 aSeat;   // from the stem's contact line out to its surface, where the leaf stands
@@ -169,6 +214,8 @@ const PROGRAMS: Record<ProgramKind, Program> = {
       float open = smoothstep( 0.1, 0.9, grown );
       vec3 rel = transformed - aPart.xyz;
       rel.x *= mix( 0.25, 1.0, mix( 1.0, open, isBlade ) );
+      // each blade its own width for its length (leaf-pose.ts); the stalk as authored
+      rel.x *= 1.0 + aState.w * isBlade;
       rel.y -= isBlade * ( 1.0 - open ) * length( rel.xz ) * 0.9;
       // the blade held in the world (BladeHold, hold.ts): turned where it joins its stalk; the stalk stays as authored
       rel = mix( rel, hortiTurn( aBlade, rel ), isBlade );
@@ -182,7 +229,7 @@ const PROGRAMS: Record<ProgramKind, Program> = {
       wOff.y -= fall * fall * 0.35;
     `,
     // the colours are the taxon's (LeafPalette): mature, newly unfolded, autumn
-    fragHead: /* glsl */ `varying vec3 vLeaf; uniform vec3 uLeafGreenA, uLeafGreenB, uLeafYoung, uLeafAutumnA, uLeafAutumnB;`,
+    fragHead: /* glsl */ `varying vec3 vLeaf; uniform vec3 uLeafGreenA, uLeafGreenB, uLeafYoung, uLeafAutumnA, uLeafAutumnB; uniform float uLeafUnder;`,
     fragColor: /* glsl */ `
       {
         float lum = diffuseColor.g;
@@ -195,6 +242,14 @@ const PROGRAMS: Record<ProgramKind, Program> = {
         vec3 c = mix( green, uLeafYoung, vLeaf.x * 0.85 );
         c = mix( c, autumn, vLeaf.y );
         c = mix( c, mix( uLeafGreenB, uLeafAutumnB, vLeaf.y ), vein );
+        // The two faces of a blade. Its underside is paler and greyer than its upper side (LeafAsset.underside), less so
+        // as it colours in autumn. Seen near edge-on, a blade shows the light catching its margin: what is left of its
+        // thickness in a sheet drawn with none.
+        float hortiFacing = dot( normalize( vNormal ), normalize( vViewPosition ) );
+        float hortiBelow = step( hortiFacing, 0.0 ) * ( 1.0 - 0.5 * vLeaf.y );
+        vec3 hortiPale = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.3 ) * uLeafUnder;
+        c = mix( c, hortiPale, hortiBelow );
+        c *= 1.0 + 0.3 * pow( 1.0 - abs( hortiFacing ), 6.0 );
         diffuseColor.rgb = c * lum * 1.45;
       }
     `,
@@ -280,6 +335,19 @@ const PROGRAMS: Record<ProgramKind, Program> = {
     `,
   },
 
+  // ---- what holds a join between stems: a tie, a screw (joins.ts) ---------------------
+  // built for the day on the CPU; it moves in the wind with the stem it is fixed to
+  band: {
+    head: /* glsl */ `
+      attribute vec4 aHost;   // anchor of the stem it moves with, its phase
+      attribute vec4 aSup;    // that stem's way out from its support, how freely it sways
+    `,
+    begin: /* glsl */ `vec3 transformed = position;`,
+    world: /* glsl */ `
+      vec3 wOff = offSupport( hostOffset( position, aHost.xyz, aHost.w, aSup.w ), aSup.xyz );
+    `,
+  },
+
   // ---- ground litter: each scrap shows once the amount lying passes its threshold ----
   litter: {
     head: /* glsl */ `
@@ -320,6 +388,8 @@ export interface PatchOptions {
   sheen?: number;
   /** For the leaf program: the taxon's leaf colours. */
   palette?: LeafPalette;
+  /** For the leaf program: how much paler the underside of a blade is than its upper side (LeafAsset.underside). */
+  underside?: number;
   /** For the flower program: the tint of an unopened flower. */
   budTint?: Triple;
   /** For the wood program: the taxon's wood. */
@@ -332,6 +402,13 @@ export interface PatchOptions {
   /** For the appendage program: what it turns to with age, or null if it keeps its colours. */
   aged?: Triple | null;
 }
+
+/**
+ * How much paler a blade's underside is drawn than its upper side, where its look does not say. Appearance, as the
+ * palette is: the underside of most leaves is paler and greyer than the upper side (fewer chloroplasts below, and often
+ * hairs or a waxy bloom), and this is a middling difference, judged in the picture, not measured.
+ */
+export const DEFAULT_UNDERSIDE = 1.3;
 
 /** The colours of the leaf the prototype was built for; used where a material names none. */
 const DEFAULT_PALETTE: LeafPalette = { greenA: [0.145, 0.3, 0.05], greenB: [0.19, 0.36, 0.065], young: [0.4, 0.27, 0.085], autumnA: [0.8, 0.56, 0.05], autumnB: [0.62, 0.36, 0.06] };
@@ -397,6 +474,17 @@ const LEAF_GLOSS = /* glsl */ `
 }
 `;
 
+/** A stem's normal, as hortiWood draws it; its place is worked out with it and kept for begin_vertex. */
+const WOOD_NORMAL = /* glsl */ `
+vec3 hortiN;
+vec3 hortiP = hortiWood( hortiN );
+#define HORTI_WOOD_DONE
+vec3 objectNormal = hortiN;
+#ifdef USE_TANGENT
+  vec3 objectTangent = vec3( tangent.xyz );
+#endif
+`;
+
 /** A leaf's normal, turned with its blade (aBlade) where the vertex is the blade's. */
 const LEAF_NORMAL = /* glsl */ `
 #include <beginnormal_vertex>
@@ -410,7 +498,7 @@ export const litter = { uLitter: { value: new THREE.Vector2(0, 0) } };
 export function patch<M extends THREE.Material>(
   material: M,
   kind: ProgramKind,
-  { translucency = 0, sheen = 0, palette = DEFAULT_PALETTE, budTint = DEFAULT_BUD_TINT, wood = DEFAULT_WOOD, ripe = [0.2, 0.145, 0.085], ripeShade = [0.6, 2], stalkKeeps = false, aged = null }: PatchOptions = {},
+  { translucency = 0, sheen = 0, palette = DEFAULT_PALETTE, underside = DEFAULT_UNDERSIDE, budTint = DEFAULT_BUD_TINT, wood = DEFAULT_WOOD, ripe = [0.2, 0.145, 0.085], ripeShade = [0.6, 2], stalkKeeps = false, aged = null }: PatchOptions = {},
 ): M {
   const prog = PROGRAMS[kind];
   // one compiled program per kind; what is the taxon's is in uniforms, so each material keeps its own
@@ -422,6 +510,7 @@ export function patch<M extends THREE.Material>(
           uLeafYoung: { value: new THREE.Vector3(...palette.young) },
           uLeafAutumnA: { value: new THREE.Vector3(...palette.autumnA) },
           uLeafAutumnB: { value: new THREE.Vector3(...palette.autumnB) },
+          uLeafUnder: { value: underside },
         }
       : kind === 'flower'
         ? { uBudTint: { value: new THREE.Vector3(...budTint) } }
@@ -449,13 +538,14 @@ export function patch<M extends THREE.Material>(
       ...clock,
     });
     if (kind === 'litter') shader.uniforms['uLitter'] = litter.uLitter;
+    if (kind === 'wood') shader.uniforms['uJoins'] = joinUniforms.uJoins;
     Object.assign(shader.uniforms, own);
     shader.uniforms['uSunDirWorld'] = shared.uSunDirWorld;
     let vs = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + COMMON + prog.head)
       .replace('#include <begin_vertex>', prog.begin)
       // a leaf's blade turns with its hold: its normals with it
-      .replace('#include <beginnormal_vertex>', kind === 'leaf' ? LEAF_NORMAL : '#include <beginnormal_vertex>')
+      .replace('#include <beginnormal_vertex>', kind === 'leaf' ? LEAF_NORMAL : kind === 'wood' ? WOOD_NORMAL : '#include <beginnormal_vertex>')
       .replace('#include <project_vertex>', PROJECT(prog.world))
       .replace('#include <worldpos_vertex>', WORLDPOS);
     // A leaf or a petal is lit from either side. three.js looks its shadow up a little way off the surface along the
@@ -471,6 +561,8 @@ export function patch<M extends THREE.Material>(
     let fs = shader.fragmentShader;
     let head = prog.fragHead ?? '';
     if (prog.fragColor) fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\n' + prog.fragColor);
+    if (prog.fragNormal) fs = fs.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + prog.fragNormal);
+    if (prog.fragBegin) fs = fs.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + prog.fragBegin);
     if (thin) {
       // how much of the sun's light the tissue holds when it is shaded by more of its own kind
       shader.uniforms['uHeld'] = { value: Math.min(0.85, Math.max(0, translucency)) };

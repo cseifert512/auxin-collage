@@ -1,0 +1,240 @@
+{
+ "note": "Borrowed assets for the hollow study: ground textures, mossy rocks, dead wood, ferns, shrubs and trees, the sky, and three people. None of it is Bower geometry or Bower planting. The garden's perennials are not borrowed: they are drawn as stand-ins from planting.json. Files are not in git: `python fetch_assets.py` downloads them into ../inhabited-room/assets (shared with that study) and writes assets.lock.json here.",
+ "polyhaven": {
+  "site": "https://polyhaven.com",
+  "licence": "CC0 1.0 (public domain): https://polyhaven.com/license",
+  "hdris": [
+   {
+    "id": "meadow_2",
+    "res": "2k",
+    "use": "sky and sunlight (already fetched at 2k for the fountains and inhabited-room studies)"
+   }
+  ],
+  "textures": [
+   {
+    "id": "forest_leaves_02",
+    "res": "1k",
+    "use": "leaf litter on the floor of the hollow under the lattice"
+   },
+   {
+    "id": "mossy_rock",
+    "res": "1k",
+    "use": "moss on the seep hummock and the damp banks near water"
+   },
+   {
+    "id": "river_small_rocks",
+    "res": "1k",
+    "use": "pebbles on the beach, the runnel bed and the pool bed"
+   },
+   {
+    "id": "brown_mud_02",
+    "res": "1k",
+    "use": "mud on the marsh shelf, the overflow and the bog"
+   },
+   {
+    "id": "leafy_grass",
+    "res": "1k",
+    "use": "meadow grass outside the rim"
+   }
+  ],
+  "models": [
+   {
+    "id": "fern_02",
+    "res": "1k",
+    "use": "fern drifts in the hollow and the woodland edge (stand-ins for Dryopteris and Matteuccia)"
+   },
+   {
+    "id": "rock_moss_set_01",
+    "res": "1k",
+    "use": "the seep's rock face; stones along the runnel and shore"
+   },
+   {
+    "id": "rock_moss_set_02",
+    "res": "1k",
+    "use": "the seep's rock face; stones along the runnel and shore"
+   },
+   {
+    "id": "boulder_01",
+    "res": "1k",
+    "use": "the sitting boulder by the seep basin, stones on the beach, the stepping stones"
+   },
+   {
+    "id": "shrub_01",
+    "res": "1k",
+    "use": "shrubs under the woodland-edge trees and on the seep ridge (stand-ins for Hamamelis, Viburnum, Corylus)"
+   },
+   {
+    "id": "shrub_02",
+    "res": "1k",
+    "use": "shrubs under the woodland-edge trees and on the seep ridge (stand-ins for Hamamelis, Viburnum, Corylus)"
+   },
+   {
+    "id": "shrub_03",
+    "res": "1k",
+    "use": "shrubs under the woodland-edge trees and on the seep ridge (stand-ins for Hamamelis, Viburnum, Corylus)"
+   },
+   {
+    "id": "shrub_04",
+    "res": "1k",
+    "use": "shrubs under the woodland-edge trees and on the seep ridge (stand-ins for Hamamelis, Viburnum, Corylus)"
+   },
+   {
+    "id": "tree_small_02",
+    "res": "1k",
+    "use": "the small multi-stem trees of the woodland edge to the north (stand-ins for Amelanchier, Betula, Alnus), scaled to 5-8 m"
+   },
+   {
+    "id": "dead_tree_trunk",
+    "res": "1k",
+    "use": "a trunk lying from the west bank into the pool"
+   },
+   {
+    "id": "dead_tree_trunk_02",
+    "res": "1k",
+    "use": "a second fallen limb out in the bog margin"
+   },
+   {
+    "id": "tree_stump_01",
+    "res": "1k",
+    "use": "a stump near the foot of P3 (dead wood habitat)"
+   },
+   {
+    "id": "dry_branches_medium_01",
+    "res": "1k",
+    "use": "a branch pile near the foot of P3 (dead wood habitat)"
+   },
+   {
+    "id": "root_cluster_01",
+    "res": "1k",
+    "use": "exposed roots on the west bank where the trunk lies"
+   }
+  ],
+  "not_used": "island_tree_01/02/03 were looked at and left out: broad, gnarled coastal trees 8-12 m wide and 3-5 m tall, not multi-stem woodland-edge trees, and 60-94 MB each."
+ },
+ "rocketbox": {
+  "site": "https://github.com/microsoft/Microsoft-Rocketbox",
+  "licence": "MIT: https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md",
+  "branch": "master",
+  "texture_px": 1024,
+  "note": "Rigged, clothed figures, posed by turning their joints. Colour textures only, reduced to texture_px.",
+  "avatars": [
+   {
+    "path": "Adults/Female_Adult_01",
+    "use": "someone seated on the deck's bench, looking across the pool"
+   },
+   {
+    "path": "Adults/Male_Adult_04",
+    "use": "someone standing on the boardwalk"
+   },
+   {
+    "path": "Adults/Female_Adult_08",
+    "use": "someone seated at the sun circle, looking back to the Bower"
+   },
+   {
+    "path": "Adults/Female_Adult_17",
+    "use": "stands at the tongue's tip, looking down at the lilies"
+   },
+   {
+    "path": "Adults/Male_Adult_14",
+    "use": "reads on the deck's bench"
+   },
+   {
+    "path": "Adults/Female_Adult_09",
+    "use": "leans back on the deck's bench"
+   },
+   {
+    "path": "Children/Male_Child_02",
+    "use": "steps across the stepping stones"
+   },
+   {
+    "path": "Adults/Female_Adult_06",
+    "use": "watches from the bank by the stepping stones"
+   },
+   {
+    "path": "Children/Female_Child_01",
+    "use": "crouches at the pool's edge"
+   },
+   {
+    "path": "Adults/Male_Adult_03",
+    "use": "talks in the sun eddy"
+   },
+   {
+    "path": "Adults/Female_Adult_02",
+    "use": "talks in the sun eddy"
+   },
+   {
+    "path": "Adults/Male_Adult_16",
+    "use": "lounges in the sun eddy"
+   },
+   {
+    "path": "Adults/Female_Adult_14",
+    "use": "sits on the serpentine"
+   },
+   {
+    "path": "Adults/Male_Adult_12",
+    "use": "sits on the serpentine"
+   },
+   {
+    "path": "Adults/Female_Adult_13",
+    "use": "sits on the serpentine with a child"
+   },
+   {
+    "path": "Children/Female_Child_02",
+    "use": "stands beside a parent at the serpentine"
+   },
+   {
+    "path": "Adults/Male_Adult_05",
+    "use": "sits low in the hide"
+   },
+   {
+    "path": "Adults/Female_Adult_07",
+    "use": "stands at the hide's mouth"
+   },
+   {
+    "path": "Adults/Male_Adult_09",
+    "use": "strolls the west channel"
+   },
+   {
+    "path": "Adults/Female_Adult_12",
+    "use": "strolls the west channel"
+   },
+   {
+    "path": "Adults/Male_Adult_17",
+    "use": "walks the east channel"
+   },
+   {
+    "path": "Adults/Male_Adult_18",
+    "use": "arrives from the street"
+   },
+   {
+    "path": "Adults/Male_Adult_15",
+    "use": "leaves to the north"
+   },
+   {
+    "path": "Adults/Female_Adult_04",
+    "use": "walks the link"
+   }
+  ],
+  "animations": {
+   "note": "Motion-captured takes released with the library (Assets/Animations). Still figures take one frame of a take, adjusted by hand where needed; walkers loop a walk take in place.",
+   "takes": [
+    "all_animations_max_motextr_static/m_idle_neutral_01",
+    "all_animations_max_motextr_static/f_idle_neutral_01",
+    "all_animations_max_motextr_static/f_idle_look_around_01",
+    "all_animations_max_motextr_static/m_idle_look_around_01",
+    "all_animations_max_motextr_static/f_sit_chair_idle_relaxed_01",
+    "all_animations_max_motextr_static/m_sit_chair_idle_relaxed_01",
+    "all_animations_max_motextr_static/m_sit_chair_idle_neutral_01",
+    "all_animations_max_motextr_static/f_sit_chair_idle_neutral_01",
+    "all_animations_max_motextr_static/m_newspaper_hand_idle",
+    "all_animations_max_motextr_static/f_crouch_idle",
+    "all_animations_max_motextr_static/f_sit_chair_gestic_thoughtful",
+    "all_animations_max_motextr_static/m_sit_chair_gestic_thoughtful",
+    "all_animations_max_motextr_xy/m_walk_neutral_01",
+    "all_animations_max_motextr_xy/f_walk_neutral_01",
+    "all_animations_max_motextr_xy/f_walk_stroll_01",
+    "all_animations_max_motextr_xy/m_walk_stroll_01"
+   ]
+  }
+ }
+}

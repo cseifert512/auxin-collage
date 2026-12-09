@@ -1,13 +1,17 @@
 // Bower viewer: renders a Bower from @horti/core, a design overlay that
 // answers reach and material questions from the core, the plants the engine
 // grows on it, and (as a renderer test) a hand-made plant. It can also show one
-// plant of one taxon closely, on a small standard frame (?specimen=<taxonId>).
+// plant of one taxon closely, on a small standard frame (?specimen=<taxonId>), or
+// the planting of one of the examples (&example=<name>: examples/<name>.bower.json
+// and examples/<name>.planting.json), for stills of what a design grows into.
 // The viewer holds no growth logic: it reads core data and calls core functions.
 import * as THREE from 'three';
-import { type Bower, Calendar, DEFAULT_SITE, type DesignReport, type ExposureField, HEMISPHERE_VIEWPOINTS, type RenderData, type Site, type SupportEdge, VAULT_VIEWPOINTS, type Viewpoint, compassWords, exposureField, foliageFromRenderData, makeHemisphereBower, makeVaultBower, sunAt } from '@horti/core';
+import { type Bower, Calendar, Timber, DEFAULT_SITE, type DesignReport, type ExposureField, HEMISPHERE_VIEWPOINTS, type RenderData, type Site, type SupportEdge, VAULT_VIEWPOINTS, type Viewpoint, compassWords, exposureField, foliageFromRenderData, makeHemisphereBower, makeVaultBower, sunAt } from '@horti/core';
 import yardBower from '../../../examples/arbour-in-a-yard.bower.json?raw';
 import arbourPlanting from '../../../examples/arbour.planting.json?raw';
 import specimenFrame from '../../../examples/specimen-frame.bower.json?raw';
+/** Every example's files, by path, for ?specimen=<taxonId>&example=<name>. */
+const EXAMPLE_FILES = import.meta.glob('../../../examples/*.json', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
 import { ARBOUR_EXAMPLE, DesignDesk, type DesignFile, type OpenedDesign } from './design/open.ts';
 import { MAX_YEARS, MIN_YEARS, type PickerChoice, encodePicks, pickerShell, planFromPicks, plantingFileName, plantingFileText, readPickerAddress, stationsOf, structureFileName, structureFileText, taxaOffered, writePickerAddress } from './design/picker.ts';
 import { type ReachView, type StationField, materials, reachView, routeInfo, stationField } from './overlay/model.ts';
@@ -79,6 +83,8 @@ interface SpecimenRequest {
   bare: boolean;
   /** Draw the final frame and stop: for a screenshot taken by a script. */
   still: boolean;
+  /** An example's planting on its own structure in place of the specimen frame: the name its two files share. */
+  example: string | null;
 }
 const specimen: SpecimenRequest | null = url.has('specimen')
   ? {
@@ -89,6 +95,7 @@ const specimen: SpecimenRequest | null = url.has('specimen')
       view: SPECIMEN_VIEWS.find((v) => v === url.get('view')) ?? 'whole',
       bare: url.get('bare') === '1',
       still: url.get('still') === '1',
+      example: url.get('example'),
     }
   : null;
 
@@ -772,7 +779,8 @@ function showPlants(source: PlantSource, keepDay = false): void {
 
   const data: RenderData = run ? run.data : makeTestPlant(bower).data;
   plantMaterials ??= makePlantMaterials({ bark: (grain) => makeBarkTextures(grain), leafTex: makeLeafTexture(), ownLeafTex: makeOwnLeafTexture });
-  plant = new PlantView(data, plantMaterials);
+  // leaves are kept out of the timber and cables of the Bower the plants are drawn on
+  plant = new PlantView(data, plantMaterials, { timber: new Timber(bower) });
   stage.scene.add(plant.group);
 
   const slider = el<HTMLInputElement>('plant-day');
@@ -1409,6 +1417,8 @@ const YARD_EXAMPLE: readonly DesignFile[] = [
 // ---- a specimen: one plant on the small standard frame, seen whole or close ---------------
 /** The specimen on show, and whether its picture is final yet (the frames drawn since it was set up are counted). */
 let specimenShown: { subject: Subject; frames: number; ready: boolean } | null = null;
+/** Put the camera where the specimen on show is seen from, for the window's present shape. */
+let frameSpecimen: (() => void) | null = null;
 
 /** Tell a script that waits on the page how it stands: true once the frame shown is final, 'error' if there will be none. */
 function markReady(value: true | 'error'): void {
@@ -1436,11 +1446,20 @@ function openSpecimen(request: SpecimenRequest): void {
   const id = request.taxonId;
   if (!SPECIES_IDS.includes(id)) return refuseSpecimen(`There is no taxon "${id}" under species/.\n\nThe taxa are:\n${SPECIES_IDS.join('\n')}`);
   if (lookFault(id)) return refuseSpecimen(`The look of ${id} could not be loaded.\n\npackages/viewer/src/plant/taxa/${id}.ts:\n${lookFault(id)}`);
-  const files = [
-    { name: 'specimen-frame.bower.json', text: specimenFrame },
-    { name: `${id}.planting.json`, text: JSON.stringify(specimenPlan(id)) },
-  ];
-  if (!desk.open(files)) return refuseSpecimen(`${id} cannot be grown on the specimen frame.\n\n${growFault(id) ?? desk.error ?? ''}`);
+  const example = request.example;
+  const exampleText = (kind: 'bower' | 'planting') => EXAMPLE_FILES[`../../../examples/${example}.${kind}.json`];
+  if (example !== null && (!exampleText('bower') || !exampleText('planting'))) return refuseSpecimen(`There is no example "${example}" with both files under examples/ (${example}.bower.json and ${example}.planting.json).`);
+  const files =
+    example !== null
+      ? [
+          { name: `${example}.bower.json`, text: exampleText('bower')! },
+          { name: `${example}.planting.json`, text: exampleText('planting')! },
+        ]
+      : [
+          { name: 'specimen-frame.bower.json', text: specimenFrame },
+          { name: `${id}.planting.json`, text: JSON.stringify(specimenPlan(id)) },
+        ];
+  if (!desk.open(files)) return refuseSpecimen(`${id} cannot be grown ${example !== null ? `as examples/${example} plants it` : 'on the specimen frame'}.\n\n${growFault(id) ?? desk.error ?? ''}`);
   state.bowerKey = 'design';
   state.plants = request.care;
   state.years = request.years;
@@ -1459,17 +1478,22 @@ function openSpecimen(request: SpecimenRequest): void {
 
   // what to look at: a real organ of the run that is there on that day, or the reason there is none
   const subject = findSubject(t.data, request.view, day);
-  const close = viewFromUrl() ?? frameSubject(t.data, subject, day, lookFor(id), FIELD_OF_VIEW);
   stage.controls.minDistance = 0.03;
   stage.camera.fov = FIELD_OF_VIEW;
   stage.camera.updateProjectionMatrix();
-  // shadows drawn in a box that fits this small frame, so that they are sharp enough to be seen close
-  stage.frame(structure.bounds, close ?? frameWhole(t.data, FIELD_OF_VIEW, stage.camera.aspect), 2.4);
+  // framed for the window's present shape; a still frames again if the window changes shape under it (after the loop)
+  const shown = structure;
+  frameSpecimen = () => {
+    const close = viewFromUrl() ?? frameSubject(t.data, subject, day, lookFor(id), FIELD_OF_VIEW);
+    // shadows drawn in a box that fits this small frame, so that they are sharp enough to be seen close
+    stage.frame(shown.bounds, close ?? frameWhole(t.data, FIELD_OF_VIEW, stage.camera.aspect), 2.4);
+  };
+  frameSpecimen();
   // the level of detail follows the camera: show the day once the camera stands where it will
   showDay(day);
 
   const label = t.data.plants[0]?.label ?? id;
-  const about = `${label} on the specimen frame, ${request.care}, in year ${t.yearOf(day) - t.yearOf(0) + 1} of ${request.years} · ${t.dateLabel(day)}`;
+  const about = `${example !== null ? (desk.current?.bower.name ?? example) : `${label} on the specimen frame`}, ${request.care}, in year ${t.yearOf(day) - t.yearOf(0) + 1} of ${request.years} · ${t.dateLabel(day)}`;
   el('specimen-caption').hidden = false;
   el('specimen-caption').textContent = subject.kind === 'none' ? `${about} · the whole plant` : `${about} · ${describeSubject(t.data, subject, day)}`;
   const note = el('specimen-note');
@@ -1520,7 +1544,7 @@ if (structure) {
 const timer = new THREE.Timer();
 const sunView = new THREE.Vector3();
 let frameNo = 0;
-stage.renderer.setAnimationLoop(() => {
+function tick(): void {
   // a still is being drawn, tile by tile: leave the camera and the targets to it
   if (exporting) return;
   timer.update();
@@ -1568,6 +1592,24 @@ stage.renderer.setAnimationLoop(() => {
     markReady(true);
     if (specimen?.still) stage.renderer.setAnimationLoop(null);
   }
+}
+stage.renderer.setAnimationLoop(tick);
+
+// A still's window can change size after its picture is final: Edge, run headless with --window-size=1600,1000, opens
+// the page at 1576 x 908 and is set to 1600 x 1000 only as it takes the screenshot. The loop had stopped by then, so the
+// last frame, drawn for the old shape, was stretched to the new one, and one camera gave two framings depending on
+// whether the picture was final before the resize. A still whose window changes size is framed for the new shape and
+// drawn at once at the new size, then counts its frames to final again.
+window.addEventListener('resize', () => {
+  if (!specimen?.still || !specimenShown || !stage.syncSize()) return;
+  clearTimeline();
+  frameSpecimen?.();
+  plant?.update(stage.camera, state.day, plantDetail);
+  const stopped = specimenShown.ready;
+  specimenShown.frames = 0;
+  specimenShown.ready = false;
+  render();
+  if (stopped) stage.renderer.setAnimationLoop(tick);
 });
 
 // handy for debugging and screenshots

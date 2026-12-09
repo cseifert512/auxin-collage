@@ -10,7 +10,8 @@ import type { Bower } from '../bower/types.ts';
 import type { Site } from '../light/site.ts';
 import type { Vec3 } from '../math/vec3.ts';
 import type { TaxonProfile } from '../taxon.ts';
-import type { AppendageKind, AttachmentStatus, BudEnd, BudStage, GardenerEventType, StemsLedUp } from '../vocab.ts';
+import type { AppendageKind, AttachmentStatus, BudEnd, BudStage, CutStub, GardenerEventType, StemsLedUp, TieRelease } from '../vocab.ts';
+import type { JoinSetting, JoinStateAhead, JoinWay } from './join-model.ts';
 import type { FreeShoot } from './free-shoot.ts';
 import type { LightFrom } from './light-from.ts';
 import type { GrowthModel } from './model.ts';
@@ -122,6 +123,40 @@ export interface Axis {
   plannedM?: number;
   /** For a flowering side shoot shortened by a gardener (`shorten_side_shoots`): the growing season the cut was made for. */
   shortenedYear?: number;
+  /**
+   * What cuts have taken off this axis, oldest first. A cut stem that grows again grows from the cut, so at the cut
+   * what went is moved here and the axis's own lists hold only what stands: `alive` is then their length.
+   */
+  cutOff?: CutPiece[];
+  /**
+   * Set where a cut went through the stem this axis grew on from, below it, and this part lived on through a join that
+   * conducts (docs/LIVING_STRUCTURE_JOINS.md, "Cutting across a join"; `network.ts`): the day of the cut and the event.
+   * Its `parent` is still the stem it grew from, at the cut end, and never changes; but no wood joins them from that
+   * day, so nothing flows between them and a cut of the stub does not take it. Its first point stood one point above
+   * the stub's cut end: the stretch between went with the cut.
+   */
+  cutFrom?: { day: number; by: string };
+}
+
+/**
+ * The part of a stem a cut took off, kept so that a film shows it until the day it went. Its first point is the cut
+ * end, which stays on the stem as well: the piece is drawn from where it was cut.
+ */
+export interface CutPiece {
+  contact: Vec3[];
+  away: Vec3[];
+  bornDayAt: number[];
+  removedDayAt: (number | null)[];
+  radiusMm: number[];
+}
+
+/**
+ * Where an organ stood on a piece a cut took off: which of its axis's `cutOff` pieces, and the point on it. Its own
+ * `pointIndex` is then the cut end, so that it never names a point the stem grows after the cut.
+ */
+export interface OnCutPiece {
+  piece: number;
+  pointIndex: number;
 }
 
 /** Progress along a stem towards the next of something set at intervals. */
@@ -151,6 +186,8 @@ export interface LeafNode {
 export interface LeafSite {
   plantId: string;
   axisId: string;
+  /** Set where a cut took it off with the stem it stood on. */
+  cutOff?: OnCutPiece;
   pointIndex: number;
   position: Vec3;
   direction: Vec3;
@@ -188,6 +225,8 @@ export interface FruitSite {
   id: string;
   plantId: string;
   axisId: string;
+  /** Set where a cut took it off with the stem it stood on. */
+  cutOff?: OnCutPiece;
   pointIndex: number;
   position: Vec3;
   /** Unit direction it is held in; null where it hangs. */
@@ -211,6 +250,8 @@ export interface FruitSite {
 export interface AppendageSite {
   plantId: string;
   axisId: string;
+  /** Set where a cut took it off with the stem it stood on. */
+  cutOff?: OnCutPiece;
   /** The stem point it goes with when the stem is cut. */
   pointIndex: number;
   kind: AppendageKind;
@@ -230,6 +271,8 @@ export interface FloralBud {
   plantId: string;
   /** The wood that bears it: a spur or pruned stub, or a shoot of the current year. Always the plant's own wood. */
   axisId: string;
+  /** Set where a cut took it off with the stem it stood on. */
+  cutOff?: OnCutPiece;
   /** The point of that wood it stands on; null for the tip of a spur, wherever pruning has left that tip. */
   pointIndex: number | null;
   fate: 'floral';
@@ -387,7 +430,62 @@ export interface Planting {
   train?: Partial<TrainingPlan>;
 }
 
+/**
+ * A bind a gardener means to make: two stems of one taxon brought together at a place and fixed there
+ * (docs/LIVING_STRUCTURE_JOINS.md, "The gardener's acts"). Which stems is not named: a gardener takes the stem of each
+ * plant that comes nearest the place, two different stems where both plants are one. The bind is made on the first
+ * visit on which both reach it; until then the gardener comes back on the same day of each year.
+ */
+export interface BindPlan {
+  /** Unique in the scenario: the join it makes is called by it. */
+  id: string;
+  /** The plants whose stems are bound: two, or the same one twice. */
+  plants: [string, string];
+  /** Where, in the frame of the Bower. */
+  at: Vec3;
+  /** How, in the plant library's three words. */
+  way: JoinWay;
+  /** How far from the place a stem may be and still be drawn to it and tied: a decision about the job, in metres. */
+  reachM: number;
+  /**
+   * For a tied join: the diameter of stem the tie holds without pressing on it, in millimetres. Left out: it is put on
+   * snug, at the thicker of the two stems where they are bound on the day.
+   */
+  tieHoldsMm?: number;
+  /** The tie loosened or taken off, on the first visit after this many growing seasons from the bind; loosened, it is put back to hold stems up to `holdsMm`. */
+  loosen?: { afterSeasons: number; release: TieRelease; holdsMm?: number };
+}
+
+/**
+ * A cut at a named place (docs/LIVING_STRUCTURE_JOINS.md, "The gardener's acts", **cut at a place**): one stem of one
+ * plant cut through at a point. The stem is the plant's stem at the join `stemAt` made, or the stem of the plant
+ * nearest `at`, or else its first main stem; the point is the first on it at `heightM` above the plant's foot, or the
+ * nearest to `at`. What it removes is what is left with no way down to roots (`network.ts`).
+ */
+export interface CutPlan {
+  /** Unique in the scenario. */
+  id: string;
+  /** A bind's id: the stem of the plant at the join it made. */
+  stemAt?: string;
+  /** Height above the plant's root station, m: the cut is at the first point of the stem, from its foot, at or above it. */
+  heightM?: number;
+  /** A place in the frame of the Bower: the cut is at the stem's point nearest it. */
+  at?: Vec3;
+  /** How far from `at` the stem may be, m. */
+  reachM: number;
+  stub: CutStub;
+}
+
 export type GardenerAction =
+  /** A planned bind attempted: made where both stems reach the place, and tried again a year later where they do not. */
+  | { type: 'bind'; plantId: string; bind: BindPlan }
+  /**
+   * The tie of a join loosened (put back looser: to hold stems up to `holdsMm`, or else with the room it was first
+   * given over the thicker stem as it is now) or removed.
+   */
+  | { type: 'loosen_tie'; plantId: string; joinId: string; release: TieRelease; holdsMm?: number }
+  /** One stem cut through at a named place (`CutPlan`). */
+  | { type: 'cut_at'; plantId: string; cut: CutPlan }
   /** `train` changes the plan from this day on; a part of it left out stays as it was. */
   | { type: 'train_leader'; plantId: string; tieToTimber: boolean; train?: Partial<TrainingPlan> }
   | { type: 'spur_prune'; plantId: string; season: 'summer' | 'winter' }
@@ -429,7 +527,7 @@ export type GardenerAction =
     }
   /** Every free shoot of the year that holds nothing and whose tip stands further than `freeBeyondM` from where it left its support, cut off there. */
   | { type: 'trim_to_bounds'; plantId: string; freeBeyondM: number }
-  | { type: Exclude<GardenerEventType, 'train_leader' | 'spur_prune' | 'hard_prune' | 'monitor' | 'plant' | 'shorten_side_shoots' | 'trim_to_bounds'>; plantId: string; note?: string };
+  | { type: Exclude<GardenerEventType, 'train_leader' | 'spur_prune' | 'hard_prune' | 'monitor' | 'plant' | 'shorten_side_shoots' | 'trim_to_bounds' | 'bind' | 'loosen_tie' | 'cut_at'>; plantId: string; note?: string };
 
 export type GardenerEvent = GardenerAction & {
   id: string;
@@ -466,6 +564,16 @@ export interface Scenario {
    * run. For asking what light did, by running a scenario both ways.
    */
   lightResponse?: boolean;
+  /**
+   * The state from which a join conducts, for a sensitivity run that moves it a state earlier or later. Left out:
+   * `JOIN_CONDUCTS_FROM` (join-model.ts), merged wood.
+   */
+  joinConductsFrom?: JoinStateAhead;
+  /**
+   * For a join sensitivity run only (`npm run sensitivity -- joins`): every join's seasons at one end of its method's
+   * range, or every join made to take or to part, in place of its draws. Left out in every ordinary run.
+   */
+  joinSetting?: JoinSetting;
 }
 
 // ---------------------------------------------------------------------------
@@ -504,8 +612,9 @@ export interface EventRecord {
  * its growth model does not give. Said once for each plant. Kept apart from `assumed`, which is about the plant's own
  * record (which way it twines), not about the mechanics of every shoot.
  * `attached`: a shoot in the air came within reach of a support it can grasp, and took hold.
+ * `not_yet_bound`: a gardener came to make a planned bind and the stems did not both reach the place yet.
  */
-export type DecisionKind = 'route_chosen' | 'no_route' | 'attached' | 'tied' | 'lateral_broke' | 'side_shoots_broke' | 'side_shoots_grew_on' | 'shed' | 'regrew' | 'stopped' | 'floral_initiated' | 'flowered' | 'bud_lost' | 'not_modelled' | 'part_not_modelled' | 'assumed' | 'generic_shoot' | 'died' | 'replanted';
+export type DecisionKind = 'route_chosen' | 'no_route' | 'attached' | 'tied' | 'lateral_broke' | 'side_shoots_broke' | 'side_shoots_grew_on' | 'shed' | 'regrew' | 'stopped' | 'floral_initiated' | 'flowered' | 'bud_lost' | 'not_modelled' | 'part_not_modelled' | 'assumed' | 'generic_shoot' | 'died' | 'replanted' | 'not_yet_bound';
 
 /** Why the plant did what it did: the trace asked for by PROJECT_CONTEXT.md section 7.6. */
 export interface Decision {

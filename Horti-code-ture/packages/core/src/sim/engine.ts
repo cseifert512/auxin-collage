@@ -38,7 +38,7 @@
  * A spur's leaf and a side shoot's leaf may have a size, spacing and lifespan
  * of their own. Day-of-year windows may run through the new year (`windows.ts`).
  */
-import { assessAttachment } from '../attachment.ts';
+import { type RouteHold, assessAttachment, routeHold } from '../attachment.ts';
 import type { SupportEdge } from '../bower/types.ts';
 import { Calendar, type CalendarDate } from '../calendar.ts';
 import { type Vec3, UP, ZERO, add, addScaled, anyPerpendicular, cross, distance, dot, length, lerp, normalize, scale, smoothstep, sub, v3 } from '../math/vec3.ts';
@@ -46,12 +46,16 @@ import type { AppendageKind, GardenerEventType, MemberTier, OrganHeld } from '..
 import { FEEL_EVERY_M, type FreeShoot, GRAVITY, LIGHT_EVERY_M, PLUMB_RAD, ROD_SEGMENT_M, SOLVE_EVERY_M, type Rod, Surroundings, directionAt, inclineOf, modulusPa, replane, secondMomentM4, seekDirection, solveRod, startFreeShoot, steer } from './free-shoot.ts';
 import { type LightFrom, openSkyLight } from './light-from.ts';
 import { LightField } from './light.ts';
+import { conductsFromState, PIPE_SPLIT_POWER } from './join-model.ts';
+import { JoinBook, conductsFromDay, liesOnMember, nearestPoint, stateOn, visitAfterSeasons } from './joins.ts';
+import { type Conduit, pipeLoads, wayDown, withNoWayDown } from './network.ts';
 import { type GrowthModel, type OptionalParamKey, genericLeafKeys, genericShootKeys, genericSideShootKeys, known, leafParam, listAt, param, shootParam, sideShootParam } from './model.ts';
 import { Rng, placeRng } from './rng.ts';
-import { liePath, pathAt, pathLength, twinePath } from './stem-path.ts';
+import { chooseFace, faceToward, liePath, pathAt, pathLength, twinePath } from './stem-path.ts';
+import { Timber } from './timber.ts';
 import { nextWindow, unrolled, windowFrom, windowTo } from './windows.ts';
 import { DEFAULT_TRAINING } from './types.ts';
-import type { AppendageSite, Axis, AxisRole, Decision, DecisionKind, EventRecord, FloralBud, FruitSite, GardenerEvent, Intent, LeafSite, Plant, Planting, Run, Scenario, Spacing, Tip, TrainingPlan, YearSummary } from './types.ts';
+import type { AppendageSite, Axis, AxisRole, Decision, DecisionKind, EventRecord, FloralBud, FruitSite, GardenerEvent, Intent, LeafSite, OnCutPiece, Plant, Planting, Run, Scenario, Spacing, Tip, TrainingPlan, YearSummary } from './types.ts';
 import { leafSilhouetteAreaM2 } from './view.ts';
 
 /** Metres of stem between stored points. */
@@ -100,6 +104,14 @@ export class Simulation {
   readonly events: EventRecord[] = [];
   readonly decisions: Decision[] = [];
   readonly summaries: YearSummary[] = [];
+  /**
+   * Joins a gardener has bound between stems, and planned binds not made yet (`joins.ts`). Beside the plants, never
+   * inside them: a join changes no lineage. From the state it conducts from (merged wood, provisional) it is a way down
+   * to roots for a cut, and the pipes above it go down two ways (`network.ts`).
+   */
+  readonly joins = new JoinBook();
+  /** Each cut whose upper part lived on through a join that conducts, as it happened: what the report says of it. */
+  readonly livedOn: LivedOn[] = [];
   /** The light each plant gets on this site, and what its profile makes of it: see `light.ts`. */
   readonly light: LightField;
 
@@ -129,6 +141,8 @@ export class Simulation {
   private serial = 0;
   /** The timber and cables as a shoot in the air meets them; made when the first such shoot grows. */
   private around: Surroundings | null = null;
+  /** The timber and cables as solids a stem's contact line keeps outside of; made when first asked for. */
+  private solids: Timber | null = null;
   private openSky: LightFrom | null = null;
   /** Shoots that have taken hold of a support and not yet laid a coil's length along it. */
   private readonly newHolds = new Set<string>();
@@ -139,6 +153,16 @@ export class Simulation {
   private readonly tookHold = new Set<string>();
   private readonly holds = new Map<string, string[]>();
   private yearStats = new Map<string, { initiated: number; opened: number; lost: number; fruits: number }>();
+  /** Axes whose upper part a cut left alive through a join, and which became axes of their own (`Axis.cutFrom`). */
+  private readonly cutFree: string[] = [];
+  /** How many cuts and removals of stem the run has made: an event that makes one may leave stems with no way down. */
+  private removals = 0;
+  /**
+   * The cross-section the pipes are shared by, below a place where the wood goes down more than one way, as it stood
+   * at the last year's end (r, mm, by `axis:point`): so that bringing thickness up to another day, as the render data
+   * does, can be repeated and give the same stems.
+   */
+  private readonly splitBasis = new Map<string, number>();
 
   constructor(scenario: Scenario) {
     this.scenario = scenario;
@@ -230,7 +254,8 @@ export class Simulation {
     this.yearStats.set(plant.id, { initiated: 0, opened: 0, lost: 0, fruits: 0 });
     const { profile, model } = this.taxon(plant);
     this.events.push(this.record({ id: `plant:${plant.id}`, date: date.iso, type: 'plant', plantId: plant.id }, date, `planted ${profile.names.label} at ${station.id}`, true));
-    if (profile.attachment.mechanism === 'none') {
+    // a shrub stays in its bed; a tree is led and tied along the structure from here on, as a rose is (`holdOf`)
+    if (this.holdOf(plant) === null) {
       this.note('stopped', plant, null, `${profile.names.label} is a shrub: it stays in its bed and is not routed on to the structure`);
       return;
     }
@@ -260,6 +285,7 @@ export class Simulation {
     };
     // a model that says outright that nothing sets has said enough
     if (known(model, 'fruit.setShare') !== 0) say('fruit is', FRUIT_KEYS);
+    // the parts a plant climbs with belong to its own way of climbing: a tree led and tied has none, and none is missed
     const mechanism = profile.attachment.mechanism;
     if (mechanism === 'tendril') say('tendrils are', ['appendages.tendrilNodePattern', 'appendages.tendrilLengthM']);
     if (mechanism === 'petiole_twining') say('coiled leaf stalks are', ['appendages.leafStalkCoilShare', 'appendages.leafStalkLengthM']);
@@ -274,6 +300,18 @@ export class Simulation {
     if (profile.leafHabit.value === 'semi_evergreen' && known(model, 'organs.winterLeafShare') === null) {
       this.note('part_not_modelled', plant, null, `no leaf is kept through winter by ${profile.names.label}, which its profile calls semi-evergreen: its growth model leaves organs.winterLeafShare unknown, so it is drawn bare in winter, as a deciduous plant`);
     }
+  }
+
+  /**
+   * What this plant holds the structure by, for every decision that turns on it (`routeHold` in attachment.ts): a
+   * climber's own mechanism, or `led_and_tied` for a tree. Everything the engine does for a plant that a gardener ties
+   * in on every stretch (a scrambling rose), it does for a tree, and a tree never takes hold by itself
+   * (docs/LIVING_STRUCTURE_JOINS.md, "What has to come first"). Null for a shrub, which stays in its bed. Every plant in
+   * a scenario has a growth model.
+   */
+  private holdOf(plant: Plant): RouteHold | null {
+    const { profile } = this.taxon(plant);
+    return routeHold(profile.lifeForm, profile.attachment.mechanism, true);
   }
 
   /** A random stream that belongs to one decision at one place on this plant, and to nothing else. */
@@ -291,8 +329,24 @@ export class Simulation {
     // the first stem makes for the crown; the others run level and form the lowest tier, unless the gardener leads every one up
     axis.intent = index === 0 || plant.training.stemsLedUp === 'all' ? 'riser' : 'tier';
     axis.tip = { state: 'at_node', nodeId: entry, came: null };
-    this.appendPoint(plant, axis, node.position, UP);
+    const start = this.footOf(node.position, station.position);
+    this.appendPoint(plant, axis, start.p, start.away);
     return axis;
+  }
+
+  /**
+   * Where a stem from a root station first meets the structure at its entry joint. A joint can sit inside the wood (on
+   * the centre line of the stoutest member that meets there), or on the end of a member that stands on the ground,
+   * where a stem would run underneath it: the stem meets the member on its side, the side its root station is on, a
+   * centimetre up from the joint to find that side and then at the joint's own level where that is out of the wood.
+   */
+  private footOf(at: Vec3, station: Vec3): { p: Vec3; away: Vec3 } {
+    if (this.timber.distance(at) > 1e-3) return { p: at, away: UP };
+    const level = { x: station.x - at.x, y: station.y - at.y, z: 0 };
+    const up = addScaled(at, UP, 0.01);
+    const side = this.timber.depth(up) > 0 ? this.timber.outside(up, length(level) > 1e-6 ? level : undefined) : { p: up, away: this.timber.normal(up, true) };
+    const down = { x: side.p.x, y: side.p.y, z: at.z };
+    return this.timber.depth(down) > 0 ? side : { p: down, away: side.away };
   }
 
   /**
@@ -572,6 +626,9 @@ export class Simulation {
   }
 
   private appendPoint(plant: Plant, axis: Axis, p: Vec3, away: Vec3): void {
+    // A cut stem keeps the record of what went beyond the cut until it grows on from the cut end, when `setAsideCut`
+    // moves it aside. Laying a point after that record would bring what was cut back to life.
+    if (axis.alive !== axis.contact.length) throw new Error(`${axis.id} was cut on day ${axis.removedDayAt[axis.alive]} and cannot grow on until what the cut took is set aside (setAsideCut)`);
     const { model } = this.taxon(plant);
     const n = axis.contact.length;
     const seg = n > 0 ? distance(axis.contact[n - 1]!, p) : 0;
@@ -633,6 +690,9 @@ export class Simulation {
    * and the way the light comes from (the same answer a shoot in the air is given, `lightFor`), together. Where the
    * leaves of a stem stand in ranks or pairs, `ranks` is the line across the stem they stand along, and the turn is
    * made square to it, so that each leaf stays on its own side: two ranks stay two ranks and pairs stay pairs.
+   * The turn is made round the stem, never along it: the stalk swings the leaf about the stem it stands on and keeps
+   * the angle the node gave it from that stem. Turned along it, every leaf of a shoot growing up into the light was
+   * folded flat against its stem, because up and the light lie the way the shoot runs.
    * Nothing is drawn from a random stream.
    */
   private turnLeaf(plant: Plant, axis: Axis, i: number, base: Vec3, ranks: Vec3 | null): Vec3 {
@@ -641,6 +701,8 @@ export class Simulation {
     const away = axis.away[i]!;
     const at = axis.contact[i]!;
     let open = add(length(away) > 0.5 ? away : ZERO, this.lightFor(plant, at));
+    const t = this.tangent(axis, i);
+    open = addScaled(open, t, -dot(open, t));
     if (ranks && length(ranks) > 1e-9) {
       const r = normalize(ranks);
       open = addScaled(open, r, -dot(open, r));
@@ -816,7 +878,11 @@ export class Simulation {
         const out = supported ? away : anyPerpendicular(t);
         const across = normalize(cross(t, out));
         const turn = rng.range(-1, 1) * (supported ? 0.45 : 1) * Math.PI;
-        const dir = normalize(add(add(scale(out, Math.cos(turn)), scale(across, Math.sin(turn))), scale(t, -0.3)));
+        // hooked back along the support's surface: where a stem goes round the outside of a corner it is not square to
+        // the direction away from the support there, and a hook along the stem itself could turn the prickle into it
+        const level = supported ? sub(t, scale(away, dot(t, away))) : t;
+        const hook = length(level) > 1e-6 ? normalize(level) : t;
+        const dir = normalize(add(add(scale(out, Math.cos(turn)), scale(across, Math.sin(turn))), scale(hook, -0.3)));
         this.addAppendage(plant, axis, i, 'prickle', p, dir, rng.range(...prickleM), false);
       }
     }
@@ -853,6 +919,9 @@ export class Simulation {
     const arriving = came && axis.contact.length > 1 ? this.tangent(axis, axis.contact.length - 1) : null;
     const limit = model.params['attachment.maxGraspDiameterMm'];
     const refused: Record<string, number> = {};
+    // a climber by its own mechanism, a tree as led and tied: never null here, a shrub is never routed
+    const by = this.holdOf(plant)!;
+
     const refuse = (why: string) => {
       refused[why] = (refused[why] ?? 0) + 1;
     };
@@ -880,15 +949,15 @@ export class Simulation {
         refuse('already full of stems');
         continue;
       }
-      const verdict = assessAttachment(profile.attachment.mechanism, edge, limit);
+      const verdict = assessAttachment(by, edge, limit);
       const subLattice = edge.host.type === 'member' && this.tierOf.get(edge.host.id) === 'sub_lattice';
       let mode: 'twine' | 'along';
       let tied = false;
       if (verdict.outcome === 'self') {
         // a gardener who is training a twiner lays its framework flat along the lattice instead of letting it coil;
         // a plant that clings or clasps by itself is left to
-        tied = profile.attachment.mechanism === 'stem_twining' && plant.training.tieToTimber && subLattice && axis.role !== 'whip';
-        mode = tied || profile.attachment.mechanism !== 'stem_twining' ? 'along' : 'twine';
+        tied = by === 'stem_twining' && plant.training.tieToTimber && subLattice && axis.role !== 'whip';
+        mode = tied || by !== 'stem_twining' ? 'along' : 'twine';
       } else if ((verdict.outcome === 'needs_tie' || verdict.outcome === 'unverified') && plant.training.tieToTimber && axis.role !== 'whip') {
         tied = true;
         mode = 'along';
@@ -938,7 +1007,11 @@ export class Simulation {
     const { edge, mode, tied } = best;
     const reverse = edge.from !== nodeId;
     const lane = this.laneOn(edge, axis, model, best.n);
-    const path =
+    // the face of the member it lies on: the one with room, and where faces tie the one it arrives on. A coil goes
+    // round every face, and starts on the one it arrives at, so that it begins where the stem is whichever way it winds
+    const arrive = axis.away[axis.away.length - 1];
+    const face = mode === 'twine' && arrive && length(arrive) > 0.5 ? faceToward(edge, arrive, reverse) : chooseFace(edge, this.timber.wood, arrive);
+    const laid =
       mode === 'twine'
         ? twinePath(edge, {
             reverse,
@@ -949,8 +1022,11 @@ export class Simulation {
             // stems rising together from the ground start at different places round the leg;
             // one joining a support that is already coiled runs ahead of the first in mid-span
             ...(came === null && axis.parent === null ? { startAdvance: (lane * 2 * Math.PI) / 3 } : { bulge: lane * 0.9 }),
+            face,
           })
-        : liePath(edge, { reverse, sideOffsetM: lane === 0 ? 0 : lane % 2 ? LANE_M * Math.ceil(lane / 2) : -LANE_M * Math.ceil(lane / 2) });
+        : liePath(edge, { reverse, face, sideOffsetM: lane === 0 ? 0 : lane % 2 ? LANE_M * Math.ceil(lane / 2) : -LANE_M * Math.ceil(lane / 2) });
+    // from where the stem is, round the outside of the wood on to that face, and along it
+    const path = this.timber.wrap(laid, this.lastOf(axis));
     const toNode = graph.otherEnd(edge, nodeId);
     axis.runs.push({ edgeId: edge.id, fromNode: nodeId, toNode, mode, status: tied ? 'trained_by_human' : 'grasped', by: tied ? (plant.training.by ?? 'gardener') : 'plant', day: this.day, firstPoint: axis.contact.length - 1, lastPoint: axis.contact.length - 1 });
     axis.used.add(edge.id);
@@ -989,8 +1065,9 @@ export class Simulation {
    * Reach is route length on the support graph, not height (CLAUDE.md, "Height is not route length").
    */
   private wayToTop(plant: Plant): Map<string, number> {
-    const { profile, model } = this.taxon(plant);
-    const mechanism = profile.attachment.mechanism;
+    const { model } = this.taxon(plant);
+    // keyed by what the plant holds by: a tree's way up is every stretch a gardener can tie it to, as a rose's is
+    const mechanism = this.holdOf(plant)!;
     let way = this.waysToTop.get(mechanism);
     if (!way) {
       const { graph } = this.scenario.bower;
@@ -1023,7 +1100,18 @@ export class Simulation {
   // (the mechanics, and what they simplify, are in free-shoot.ts)
   // =========================================================================
   private get surroundings(): Surroundings {
-    return (this.around ??= new Surroundings(this.scenario.bower));
+    return (this.around ??= new Surroundings(this.scenario.bower, this.timber));
+  }
+
+  /** The timber and cables as solids (timber.ts): what a stem rests on the outside of. */
+  get timber(): Timber {
+    return (this.solids ??= new Timber(this.scenario.bower));
+  }
+
+  /** Where an axis is now, as the start a path is joined on to (`Timber.wrap`). */
+  private lastOf(axis: Axis): { p: Vec3; away: Vec3 } {
+    const n = axis.contact.length - 1;
+    return { p: axis.contact[n]!, away: axis.away[n]! };
   }
 
   /** Say once, on planting day, which numbers of its unsupported shoots this plant is drawn with for want of its own. */
@@ -1235,6 +1323,20 @@ export class Simulation {
    * shape it balances in (`relay`), unless the shoot rests on the structure.
    * See free-shoot.ts for what that leaves out.
    */
+  /**
+   * The radius, m, a shoot in the air will have where its tip is now, once it has grown the rest of its planned
+   * length: the thickening rule (`thicken`) for the length still to come beyond this point, or the side shoot rule
+   * where that is the stouter. It leaves out what the shoot will one day bear, and the yearly growth of a tree that
+   * keeps its old pipes: a stem that later outgrows its clearance is counted in the run, not moved.
+   */
+  private radiusToComeM(plant: Plant, axis: Axis, tip: Extract<Tip, { state: 'free' }>): number {
+    const { model } = this.taxon(plant);
+    const beyond = Math.max(0, tip.planM - tip.grownM);
+    const pipe = Math.sqrt(param(model, 'thickening.tipRadiusSquaredMm2') + param(model, 'thickening.radiusSquaredPerMetreMm2') * beyond);
+    const side = axis.role === 'side_shoot' && axis.plannedM !== undefined ? this.sideShootRadiusMm(model, beyond) : 0;
+    return Math.max(pipe, side) / 1000;
+  }
+
   private growFree(plant: Plant, axis: Axis, tip: Extract<Tip, { state: 'free' }>, go: number): number {
     const { model } = this.taxon(plant);
     const n = axis.contact.length;
@@ -1313,16 +1415,18 @@ export class Simulation {
     let laid = go;
     let stop: string | null = null;
 
-    // not through the timber: it turns aside along the member or cable, and stops where it cannot. Not asked of the
-    // first length of a side shoot: it sets out from the face of what bears it, away from that face (sideShootHeading),
-    // and where it stands at a crossing the round bar each member is taken as for this test can hold its foot inside
-    // the next member, which turned it back across its own support
-    const hit = axis.role === 'side_shoot' && n === 1 ? null : this.surroundings.enters(from, to, radiusM);
+    // not through the timber: it turns aside along the member or cable, and stops where it cannot. Asked of every
+    // length, the first of a side shoot too: that sets out from the surface of the stem that bears it (`onSurfaceOf`),
+    // and the members are the boxes they are (timber.ts), so its foot is not held inside the next member. It is asked
+    // with the radius the shoot will have (`radiusToComeM`), so that a shoot does not pass so near a face that its
+    // thickening later takes it into the wood.
+    const clearM = Math.max(radiusM, this.radiusToComeM(plant, axis, tip));
+    const hit = this.surroundings.enters(from, to, clearM);
     if (hit) {
       const aside = addScaled(dir, hit.out, -dot(dir, hit.out));
       // a shoot that holds itself up can turn away from what it meets; one that hangs can only slide along it
       const ways = shoot.posture === 'self_supporting' ? [aside, add(aside, hit.out), hit.out] : [aside];
-      const way = ways.map(normalize).find((d) => length(d) > 0.5 && !this.surroundings.enters(from, addScaled(from, d, go), radiusM));
+      const way = ways.map(normalize).find((d) => length(d) > 0.5 && !this.surroundings.enters(from, addScaled(from, d, go), clearM));
       if (way) {
         dir = way;
         to = addScaled(from, dir, go);
@@ -1376,7 +1480,8 @@ export class Simulation {
     const { profile, model } = this.taxon(plant);
     const reach = shootParam(model, 'attachment.graspReachM');
     if (reach <= 0 || axis.contact.length - 1 === shoot.basePoint) return false;
-    const mechanism = profile.attachment.mechanism;
+    // a tree led and tied takes hold of nothing by itself: its verdict is never 'self', as a rose's is not
+    const mechanism = this.holdOf(plant)!;
     const limit = model.params['attachment.maxGraspDiameterMm'];
     const near = this.surroundings.routesNear(tipAt, reach);
     if (!near.length) return false;
@@ -1392,10 +1497,12 @@ export class Simulation {
       // which way along it: the way the shoot is heading, and upwards where that does not decide
       const reverse = dot(heading, along) * 0.5 + along.z < 0;
       const mode = mechanism === 'stem_twining' ? 'twine' : 'along';
-      const path =
+      const face = chooseFace(edge, this.timber.wood);
+      const path = this.timber.wrap(
         mode === 'twine'
-          ? twinePath(edge, { reverse, handedness: profile.attachment.handedness?.value ?? 'right_handed', minPitchM: param(model, 'attachment.minPitchM'), pitchPerCircumference: param(model, 'attachment.pitchPerCircumference'), bulge: lane * 0.9 })
-          : liePath(edge, { reverse, sideOffsetM: lane === 0 ? 0 : lane % 2 ? LANE_M * Math.ceil(lane / 2) : -LANE_M * Math.ceil(lane / 2) });
+          ? twinePath(edge, { reverse, handedness: profile.attachment.handedness?.value ?? 'right_handed', minPitchM: param(model, 'attachment.minPitchM'), pitchPerCircumference: param(model, 'attachment.pitchPerCircumference'), bulge: lane * 0.9, face })
+          : liePath(edge, { reverse, face, sideOffsetM: lane === 0 ? 0 : lane % 2 ? LANE_M * Math.ceil(lane / 2) : -LANE_M * Math.ceil(lane / 2) }),
+      );
       let nearest = 0;
       let least = Infinity;
       for (let j = 0; j < path.points.length; j++) {
@@ -1696,6 +1803,8 @@ export class Simulation {
         a.plannedM = have + more;
         a.ratePerSeasonM = more / share;
         a.owedM = 0;
+        // one that was shortened grows on from the bud below the cut, and what the cut took stays gone
+        this.setAsideCut(plant, a, a.alive);
         a.tip = { state: 'free', dir: a.tip.state === 'free' ? a.tip.dir : this.tangent(a, a.alive - 1), grownM: 0, planM: more };
         grew++;
       }
@@ -1742,13 +1851,39 @@ export class Simulation {
       // the stubs it stands on live as long as it does
       for (let s: Axis | undefined = bearer; s && s.role === 'side_shoot'; s = s.parent ? this.axes.get(s.parent.axisId) : undefined) s.lastYear = Math.max(s.lastYear ?? year, shoot.lastYear);
       const dir = this.sideShootHeading(plant, bearer, at, n, this.at(plant, base, SALT.sideShootStart + year));
-      // it stands free of the support from its first point: no direction away from anything
-      this.appendPoint(plant, shoot, base, ZERO);
+      // It stands free of the support from its first point: no direction away from anything. That point is on the
+      // surface of the stem that bears it, on the side it sets out to, not on the timber behind that stem (`base`,
+      // where the bearer touches its support, is kept for the draws made from the place, so that they do not move).
+      this.appendPoint(plant, shoot, this.onSurfaceOf(bearer, at, dir), ZERO);
       shoot.tip = { state: 'free', dir, grownM: 0, planM };
       made++;
       if (bearer !== host) fromStubs++;
     }
     if (made) this.note('side_shoots_broke', plant, null, `${made} flowering side shoot${made === 1 ? '' : 's'} broke from stems of ${profile.names.label} ${rule.ageYears} year${rule.ageYears === 1 ? '' : 's'} old or more${fromStubs ? `, ${fromStubs} of them from the tops of side shoots the gardener shortened last winter` : ''}`);
+  }
+
+  /**
+   * Where a shoot setting out in `dir` from point `at` of a stem leaves it: on that stem's surface as it is now, round
+   * from its centre towards `dir`. A stem's centre is one radius out from where it touches its support.
+   */
+  private onSurfaceOf(bearer: Axis, at: number, dir: Vec3): Vec3 {
+    const r = bearer.radiusMm[at]! / 1000;
+    const centre = addScaled(bearer.contact[at]!, bearer.away[at]!, r);
+    const t = bearer.alive > 1 ? this.tangent(bearer, at) : UP;
+    let out = addScaled(dir, t, -dot(dir, t));
+    out = length(out) > 1e-6 ? normalize(out) : length(bearer.away[at]!) > 0.5 ? bearer.away[at]! : anyPerpendicular(t);
+    // not below the ground, where a stem lies along it: round to the level of its centre instead
+    if (centre.z + out.z * r < 0 && Math.hypot(out.x, out.y) > 1e-6) out = normalize({ x: out.x, y: out.y, z: 0 });
+    // nor where that side of the stem lies against the wood (it heads into its support, or into a member beside it):
+    // round towards the side away from the support until it is out
+    const away = bearer.away[at]!;
+    if (length(away) > 0.5) {
+      for (const side of [out, add(out, away), add(scale(out, 0.3), away), away]) {
+        const p = addScaled(centre, normalize(side), r);
+        if (length(side) > 1e-6 && this.timber.depth(p) <= 5e-4) return p;
+      }
+    }
+    return addScaled(centre, out, r);
   }
 
   /**
@@ -2211,7 +2346,7 @@ export class Simulation {
     if (spent.openDay === null || spent.spentDay === null || !spent.position) return false;
     const bearer = this.axes.get(spent.axisId)!;
     if (bearer.role === 'spur' || (spent.pointIndex === null && bearer.role !== 'side_shoot')) return false;
-    if (bearer.removedDay !== null || (spent.pointIndex !== null && spent.pointIndex >= bearer.alive)) return false;
+    if (bearer.removedDay !== null || spent.cutOff || (spent.pointIndex !== null && spent.pointIndex >= bearer.alive)) return false;
     const nth = (spent.flush ?? 0) + 1;
     if (nth > rule.max) return false;
     const { model } = this.taxon(plant);
@@ -2293,7 +2428,11 @@ export class Simulation {
     const square = length(level) > 1e-6 ? normalize(level) : anyPerpendicular(t);
     // (which side is drawn from the foot of the stem and the point's number, not from where the point is: a shoot in
     // the air moves as it grows, and a flower and the fruit that follows it must face the same way)
-    const out = supported ? away : scale(square, this.at(plant, bearer.contact[0]!, SALT.held + 7919 * i).sign());
+    // On the underside of a member the way away from it is down: a flower there turns out level, to the side it faces,
+    // and does not hang (a stem that passes under a member on its way round it is held there).
+    const flat = { x: away.x, y: away.y, z: 0 };
+    const outward = away.z < 0 ? (length(flat) > 1e-6 ? normalize(flat) : square) : away;
+    const out = supported ? outward : scale(square, this.at(plant, bearer.contact[0]!, SALT.held + 7919 * i).sign());
     return normalize(add(out, scale(UP, 0.35)));
   }
 
@@ -2396,7 +2535,25 @@ export class Simulation {
     };
   }
 
+  /**
+   * A gardener's event; then, where the run has joins and the event cut or removed stem, whatever that left with no
+   * way down to roots goes too (`sweep`): a stem that lived on through a join whose partner has since gone.
+   */
   private applyEvent(e: GardenerEvent, date: CalendarDate): void {
+    const before = this.removals;
+    this.applyGardenerEvent(e, date);
+    if (this.removals === before || !this.joins.joins.length) return;
+    const fx: EventRecord['effects'] = { axesCut: 0, axesRemoved: 0, stemRemovedM: 0, floralBudsRemoved: 0, leafSitesRemoved: 0 };
+    const gone = this.sweep(e.id, fx);
+    const plant = this.plants.get(e.plantId);
+    if (gone.length && plant) this.note('stopped', plant, null, `${gone.length} stem${gone.length === 1 ? '' : 's'} left with no way down to roots by ${e.id} went with it: ${gone.join(', ')} (${fx.stemRemovedM.toFixed(1)} m)`);
+  }
+
+  private applyGardenerEvent(e: GardenerEvent, date: CalendarDate): void {
+    if (e.type === 'bind' || e.type === 'loosen_tie') {
+      this.joinEvent(e, date);
+      return;
+    }
     const plant = this.plants.get(e.plantId);
     if (plant && (e.type === 'annual_replant' || e.type === 'replace_failed_perennial')) {
       this.replant(plant, e, date);
@@ -2428,7 +2585,8 @@ export class Simulation {
           // shoots that had stopped for want of a hold can be led on now
           for (const id of plant.axisIds) {
             const a = this.axes.get(id)!;
-            if (a.removedDay === null && a.tip.state === 'stopped' && a.tip.retry) {
+            // one that has been cut since it stopped is not where it was, and grows on only as new shoots
+            if (a.removedDay === null && a.tip.state === 'stopped' && a.tip.retry && a.alive === a.contact.length) {
               a.tip = { state: 'at_node', nodeId: a.tip.retry.nodeId, came: a.tip.retry.came };
               resumed++;
             }
@@ -2533,6 +2691,10 @@ export class Simulation {
         this.events.push(this.record(e, date, this.trimToBounds(plant, e, fx), true, fx));
         return;
       }
+      case 'cut_at': {
+        this.events.push(this.record(e, date, this.cutAtPlace(plant, e, fx), true, fx));
+        return;
+      }
       case 'monitor': {
         const alive = plant.axisIds.map((id) => this.axes.get(id)!).filter((a) => a.removedDay === null);
         const fw = alive.filter((a) => a.role === 'leader' || a.role === 'lateral').reduce((s, a) => s + this.lengthOf(a), 0);
@@ -2545,6 +2707,40 @@ export class Simulation {
       }
     }
     this.events.push(this.record(e, date, 'nothing done: the target does not exist or has already gone', true));
+  }
+
+  /**
+   * A bind, or a tie loosened (`joins.ts`). A bind whose stems do not both reach its place yet is tried again on the
+   * same day next year; once made, the loosening it plans is set for the first visit after its seasons. Neither draws
+   * from a plant's streams, nor changes a stem.
+   */
+  private joinEvent(e: Extract<GardenerEvent, { type: 'bind' | 'loosen_tie' }>, date: CalendarDate): void {
+    if (e.type === 'loosen_tie') {
+      this.events.push(this.record(e, date, this.joins.loosen(this, e.joinId, e.release, e.holdsMm), true));
+      return;
+    }
+    const plan = e.bind;
+    const join = this.joins.attempt(this, plan, e.id);
+    if (!join) {
+      const w = this.joins.waiting.get(plan.id)!;
+      const near = (id: string, m: number | null) => (m === null ? `${id} has no stem standing` : `${id}'s nearest stem is ${m.toFixed(2)} m away`);
+      const plant = this.plants.get(e.plantId);
+      if (plant) this.note('not_yet_bound', plant, null, `bind "${plan.id}" not made: ${near(plan.plants[0], w.nearestM[0])}, ${near(plan.plants[1], w.nearestM[1])}, and the reach is ${plan.reachM.toFixed(2)} m. Tried again in a year`);
+      const next = this.calendar.dayOf(`${String(date.year + 1).padStart(4, '0')}${date.iso.slice(4)}`);
+      this.push(this.eventsByDay, next, e);
+      return;
+    }
+    const { model, profile } = this.scenario.taxa.get(join.taxonId)!;
+    // the tie goes round the support behind the stems too, where they lie on one: wording only
+    const framed = liesOnMember(this, join) ? `, round the stems and the member they lie on, so that it also holds the ${join.way.how === 'crossed' ? 'crossing' : 'pair'} to the frame` : '';
+    const tie = join.tie ? `, tied with a tie that holds stems up to ${join.tie.holds[0]!.holdsMm.toFixed(0)} mm${framed}` : '';
+    const [a, b] = join.ends;
+    this.events.push(this.record(e, date, `bound ${a.axisId} to ${b.axisId} (${profile.names.label}), ${join.way.how.replace('_', ' ')}, ${join.way.heldBy}, bark ${join.way.bark}, over stems of ${join.bindMm.map((d) => d.toFixed(0)).join(' and ')} mm${tie}`, true));
+    if (plan.loosen && join.tie) {
+      const day = visitAfterSeasons(this.calendar, model, this.day, plan.loosen.afterSeasons);
+      const loosen: GardenerEvent = { id: `${e.id}:loosen`, date: this.calendar.dateOf(day).iso, type: 'loosen_tie', plantId: e.plantId, joinId: plan.id, release: plan.loosen.release, ...(plan.loosen.holdsMm !== undefined ? { holdsMm: plan.loosen.holdsMm } : {}) };
+      this.push(this.eventsByDay, day, loosen);
+    }
   }
 
   /**
@@ -2568,7 +2764,7 @@ export class Simulation {
    * The nodes of a shoot, base first, as the point indices of the leaves it bore (fallen or not): where its buds are.
    */
   private nodesOf(axis: Axis): number[] {
-    return [...new Set((this.leavesByAxis.get(axis.id) ?? []).map((l) => l.pointIndex))].filter((i) => i > 0 && i < axis.alive).sort((x, y) => x - y);
+    return [...new Set((this.leavesByAxis.get(axis.id) ?? []).filter((l) => !l.cutOff).map((l) => l.pointIndex))].filter((i) => i > 0 && i < axis.alive).sort((x, y) => x - y);
   }
 
   /**
@@ -2837,10 +3033,13 @@ export class Simulation {
         // cut part-way along a member: carry on along it from where the stub ends
         const edge = graph.edges.get(run.edgeId)!;
         const reverse = edge.from !== run.fromNode;
-        const path =
+        // on the face the stub lies on
+        const face = chooseFace(edge, this.timber.wood, stub.away[at]);
+        const path = this.timber.wrap(
           run.mode === 'twine'
-            ? twinePath(edge, { reverse, handedness: profile.attachment.handedness?.value ?? 'right_handed', minPitchM: param(model, 'attachment.minPitchM'), pitchPerCircumference: param(model, 'attachment.pitchPerCircumference'), bulge: k * 0.9 })
-            : liePath(edge, { reverse, sideOffsetM: k * LANE_M });
+            ? twinePath(edge, { reverse, handedness: profile.attachment.handedness?.value ?? 'right_handed', minPitchM: param(model, 'attachment.minPitchM'), pitchPerCircumference: param(model, 'attachment.pitchPerCircumference'), bulge: k * 0.9, face })
+            : liePath(edge, { reverse, face, sideOffsetM: k * LANE_M }),
+        );
         let nearest = 0;
         let best = Infinity;
         for (let j = 0; j < path.points.length; j++) {
@@ -2884,10 +3083,23 @@ export class Simulation {
     if (axis.removedDay !== null) return;
     const keep = this.keptPoints(axis, keepM);
     if (keep >= axis.alive) return;
+    // a cut removes what is left with no way down to roots; a way down may pass through a join once it conducts. With
+    // no join conducting, nothing above a cut has one, and the cut is as it always was
+    const conduits = this.conduits();
+    if (conduits.length) {
+      const through = wayDown(this.livingAxes(), conduits, { axisId: axis.id, keep });
+      if (through) {
+        this.splitAt(axis, keep, eventId, fx, through);
+        return;
+      }
+    }
+    this.removals++;
     fx.axesCut++;
     fx.stemRemovedM += axis.lengthAt[axis.alive - 1]! - axis.lengthAt[keep - 1]!;
     for (let i = keep; i < axis.alive; i++) axis.removedDayAt[i] = this.day;
     axis.alive = keep;
+    // what was above had no way down: a join whose point on this stem went is parted, and goes with it
+    this.joins.part(axis.id, keep, this.day, eventId);
     // let go of every stretch of route beyond the cut
     for (const run of axis.runs) {
       if (run.status === 'detached') continue;
@@ -2899,7 +3111,8 @@ export class Simulation {
     }
     for (const id of axis.children) {
       const c = this.axes.get(id)!;
-      if (c.removedDay === null && c.parent!.pointIndex >= keep) this.removeAxis(c, eventId, fx);
+      // a stem cut free of this one earlier stands on its own wood: whether it has a way down is asked after the event
+      if (c.removedDay === null && c.parent!.pointIndex >= keep && !c.cutFrom) this.removeAxis(c, eventId, fx);
     }
     for (const leaf of this.leavesByAxis.get(axis.id) ?? []) {
       if (leaf.removedDay === null && leaf.pointIndex >= keep) {
@@ -2914,6 +3127,63 @@ export class Simulation {
     }
     plant.pendingLaterals = plant.pendingLaterals.filter((b) => !(b.parentId === axis.id && b.pointIndex >= keep));
     plant.pendingWhips = plant.pendingWhips.filter((w) => !(w.hostId === axis.id && w.pointIndex >= keep));
+  }
+
+  /**
+   * Before a cut stem grows on from its cut end (the bud below the cut breaking), moves the record of what the cut
+   * took off out of its lists, into `cutOff`, so that it grows on from the cut and nothing beyond it comes back
+   * (pruning removes lineage). Everything that named a point past the cut, and so went with it, is pointed at the cut
+   * end instead, where the stem's later growth cannot reach it, and keeps where it stood on the piece for the drawing.
+   */
+  private setAsideCut(plant: Plant, axis: Axis, keep: number): void {
+    const from = keep - 1;
+    if (axis.contact.length <= keep) return;
+    const piece = (axis.cutOff ??= []).length;
+    // what stood past the cut goes on the piece; what an earlier cut already took stays on its own piece, and names
+    // this cut end too, so that no later growth reaches it
+    const onPiece = (o: { pointIndex: number; cutOff?: { piece: number; pointIndex: number } }) => {
+      if (o.pointIndex < keep) return;
+      if (!o.cutOff) o.cutOff = { piece, pointIndex: o.pointIndex - from };
+      o.pointIndex = from;
+    };
+    for (const leaf of this.leavesByAxis.get(axis.id) ?? []) onPiece(leaf);
+    for (const f of this.fruitsByAxis.get(axis.id) ?? []) onPiece(f);
+    for (const a of this.appendagesByAxis.get(axis.id) ?? []) onPiece(a);
+    for (const bud of this.budsByAxis.get(axis.id) ?? []) {
+      if (bud.pointIndex !== null) {
+        onPiece(bud as { pointIndex: number; cutOff?: { piece: number; pointIndex: number } });
+        continue;
+      }
+      // a flower at the end of the shoot stood at its end as it then was: on the piece, where that was past the cut
+      if (bud.cutOff || !bud.position) continue;
+      const at = bud.position;
+      const i = axis.contact.findIndex((p, j) => j >= keep && distance(p, at) < 1e-6);
+      if (i >= 0) bud.cutOff = { piece, pointIndex: i - from };
+    }
+    const take = <T>(list: T[], end: T): T[] => [end, ...list.splice(keep)];
+    axis.cutOff.push({
+      contact: take(axis.contact, axis.contact[from]!),
+      away: take(axis.away, axis.away[from]!),
+      bornDayAt: take(axis.bornDayAt, axis.bornDayAt[from]!),
+      // the cut end stays on the stem; on the piece it goes with the rest, the day of the cut
+      removedDayAt: take(axis.removedDayAt, axis.removedDayAt[keep] ?? this.day),
+      radiusMm: take(axis.radiusMm, axis.radiusMm[from]!),
+    });
+    axis.lengthAt.length = keep;
+    axis.alive = Math.min(axis.alive, keep);
+    for (const id of axis.children) {
+      const c = this.axes.get(id)!;
+      if (c.parent!.pointIndex >= keep) c.parent = { axisId: axis.id, pointIndex: from };
+    }
+    for (const run of axis.runs) {
+      run.firstPoint = Math.min(run.firstPoint, from);
+      run.lastPoint = Math.min(run.lastPoint, from);
+    }
+    axis.nodesPassed = axis.nodesPassed.filter((n) => n.pointIndex < keep);
+    plant.leafNodes = plant.leafNodes.filter((n) => n.axisId !== axis.id || n.pointIndex < keep);
+    // a tip that stood beyond the cut is not where it was: growth sets out afresh from the cut end
+    if (axis.tip.state === 'free') delete axis.tip.rod;
+    else if (axis.tip.state === 'stopped' && (axis.tip.held || axis.tip.retry)) axis.tip = { state: 'stopped', reason: axis.tip.reason };
   }
 
   /** How many points of an axis, counted from its base, a cut that keeps `keepM` of it leaves. */
@@ -2956,14 +3226,20 @@ export class Simulation {
 
   private removeAxis(axis: Axis, eventId: string, fx: EventRecord['effects']): void {
     if (axis.removedDay !== null) return;
+    this.removals++;
     fx.axesRemoved++;
     fx.stemRemovedM += this.lengthOf(axis);
     for (let i = 0; i < axis.alive; i++) axis.removedDayAt[i] = this.day;
     axis.alive = 0;
     axis.removedDay = this.day;
+    this.joins.part(axis.id, 0, this.day, eventId);
     axis.tip = { state: 'stopped', reason: 'removed' };
     for (const run of axis.runs) if (run.status !== 'detached') this.release(axis, run);
-    for (const id of axis.children) this.removeAxis(this.axes.get(id)!, eventId, fx);
+    for (const id of axis.children) {
+      const c = this.axes.get(id)!;
+      // a stem cut free of this one stands on its own wood: it goes only if it has no way down (`sweep`)
+      if (!c.cutFrom) this.removeAxis(c, eventId, fx);
+    }
     for (const leaf of this.leavesByAxis.get(axis.id) ?? []) {
       if (leaf.removedDay === null) {
         leaf.removedDay = this.day;
@@ -2978,24 +3254,365 @@ export class Simulation {
   }
 
   // =========================================================================
-  // Year end: thickening and the yearly account
+  // The wood as a network: cuts across a join (docs/LIVING_STRUCTURE_JOINS.md, step 3)
   // =========================================================================
-  private closeYear(date: CalendarDate): void {
-    for (const plant of this.plants.values()) {
-      if (plant.status === 'removed') continue;
-      // a plant that died during the year still has that year to account for
-      if (plant.status === 'alive') this.thicken(plant);
-      this.summaries.push(this.summarise(plant, date.year));
-      this.yearStats.set(plant.id, { initiated: 0, opened: 0, lost: 0, fruits: 0 });
+  /** The joins that conduct today, as ways through for `network.ts`. */
+  private conduits(): Conduit[] {
+    if (!this.joins.joins.length) return [];
+    return this.joins.conducting(this.day, conductsFromState(this.scenario)).map((j) => ({ id: j.id, ends: j.ends }));
+  }
+
+  /** Every standing axis of every plant. */
+  private livingAxes(): Axis[] {
+    const out: Axis[] = [];
+    for (const a of this.axes.values()) if (a.removedDay === null && a.alive > 0) out.push(a);
+    return out;
+  }
+
+  /** Whatever is left with no way down to roots goes, as a cut stem goes. Returns the axes that went. */
+  private sweep(eventId: string, fx: EventRecord['effects']): string[] {
+    const gone = withNoWayDown(this.livingAxes(), this.conduits());
+    for (const id of gone) this.removeAxis(this.axes.get(id)!, eventId, fx);
+    return gone;
+  }
+
+  /**
+   * A cut at point `keep` of an axis, where what is above it still has a way down through a join that conducts
+   * (`through`). The axis keeps what is below the cut, its stub, and stops; what is above becomes an axis of its own,
+   * from the next point up, with everything that stood on it: its leaves, buds, side shoots, the shoots it bore, its
+   * holds on the structure, its growing tip and its joins. Its `parent` stays the stem it grew from, at the cut end,
+   * with `cutFrom` set: no wood joins them from today. The stretch between the stub's cut end and the first point of
+   * what lives on goes with the cut, so that both cut faces show.
+   *
+   * Nothing is drawn from a plant's streams: the part that lives on keeps the leaf spacing, side and counters it had.
+   */
+  private splitAt(axis: Axis, keep: number, eventId: string, fx: EventRecord['effects'], through: string[]): void {
+    const plant = this.plants.get(axis.plantId)!;
+    const base = axis.lengthAt[keep]!;
+    let id = `${axis.id}~upper`;
+    for (let k = 2; this.axes.has(id); k++) id = `${axis.id}~upper${k}`;
+    const upper: Axis = {
+      id,
+      plantId: axis.plantId,
+      role: axis.role,
+      order: axis.order,
+      parent: { axisId: axis.id, pointIndex: keep - 1 },
+      children: [],
+      bornDay: axis.bornDay,
+      bornYear: axis.bornYear,
+      contact: axis.contact.slice(keep),
+      away: axis.away.slice(keep),
+      bornDayAt: axis.bornDayAt.slice(keep),
+      removedDayAt: axis.removedDayAt.slice(keep),
+      lengthAt: axis.lengthAt.slice(keep).map((l) => l - base),
+      radiusMm: axis.radiusMm.slice(keep),
+      alive: axis.alive - keep,
+      removedDay: null,
+      targetLengthM: axis.targetLengthM - base,
+      ratePerSeasonM: axis.ratePerSeasonM,
+      intent: axis.intent,
+      tip: axis.tip,
+      runs: [],
+      used: new Set(axis.used),
+      avoid: new Set(axis.avoid),
+      nodesPassed: axis.nodesPassed.filter((n) => n.pointIndex >= keep).map((n) => ({ nodeId: n.nodeId, pointIndex: n.pointIndex - keep })),
+      sinceLeafM: axis.sinceLeafM,
+      nextLeafM: axis.nextLeafM,
+      leafSide: axis.leafSide,
+      summerPrunedYear: axis.summerPrunedYear,
+      leafNodeCount: axis.leafNodeCount,
+      prickles: { ...axis.prickles },
+      rootlets: { ...axis.rootlets },
+      lastYear: axis.lastYear,
+      owedM: axis.owedM,
+      cutFrom: { day: this.day, by: eventId },
+    };
+    if (axis.breaksDay !== undefined) upper.breaksDay = axis.breaksDay;
+    if (axis.plannedM !== undefined) upper.plannedM = axis.plannedM - base;
+    if (axis.shortenedYear !== undefined) upper.shortenedYear = axis.shortenedYear;
+    fx.axesCut++;
+    fx.stemRemovedM += base - axis.lengthAt[keep - 1]!;
+    // the stub: its own points, and the first point above the cut, which goes today with the stretch to it
+    axis.removedDayAt[keep] = this.day;
+    for (const list of [axis.contact, axis.away, axis.bornDayAt, axis.removedDayAt, axis.lengthAt, axis.radiusMm] as unknown[][]) list.length = keep + 1;
+    axis.alive = keep;
+    axis.nodesPassed = axis.nodesPassed.filter((n) => n.pointIndex < keep);
+    // the stretches of route each holds; one the cut goes through is held by both
+    const fromAir = this.tookHold.has(axis.id);
+    const runIndex = new Map<number, number>();
+    const stay: Run[] = [];
+    axis.runs.forEach((run, k) => {
+      if (run.firstPoint >= keep) {
+        runIndex.set(k, upper.runs.length);
+        upper.runs.push({ ...run, firstPoint: run.firstPoint - keep, lastPoint: run.lastPoint - keep });
+        return;
+      }
+      if (run.lastPoint >= keep) {
+        runIndex.set(k, upper.runs.length);
+        upper.runs.push({ ...run, firstPoint: 0, lastPoint: run.lastPoint - keep });
+        run.lastPoint = keep - 1;
+      }
+      stay.push(run);
+    });
+    axis.runs = stay;
+    for (const run of stay) if (run.status !== 'detached' && run.lastPoint === keep - 1 && this.barelyHeld(axis, run)) this.release(axis, run);
+    const held = fromAir ? this.holds : this.occupancy;
+    for (const edgeId of new Set(upper.runs.filter((r) => r.status !== 'detached').map((r) => r.edgeId))) {
+      const on = held.get(edgeId) ?? held.set(edgeId, []).get(edgeId)!;
+      const at = on.indexOf(axis.id);
+      const still = axis.runs.some((r) => r.edgeId === edgeId && r.status !== 'detached');
+      if (at < 0) on.push(upper.id);
+      else if (still) on.splice(at + 1, 0, upper.id);
+      else on[at] = upper.id;
+    }
+    if (fromAir) this.tookHold.add(upper.id);
+    if (this.newHolds.delete(axis.id)) this.newHolds.add(upper.id);
+    // the growing tip goes with what lives on; a shoot in the air sets out afresh from where it stands, as after any cut
+    const tip = axis.tip;
+    if (tip.state === 'on_route') upper.tip = { ...tip, run: runIndex.get(tip.run) ?? 0 };
+    else if (tip.state === 'free') {
+      const { rod: _rod, ...rest } = tip;
+      upper.tip = rest;
+    } else if (tip.state === 'stopped' && tip.held) upper.tip = { ...tip, held: { ...tip.held, run: runIndex.get(tip.held.run) ?? 0 } };
+    axis.tip = { state: 'stopped', reason: `cut through: what was above lives on as ${upper.id}` };
+    // the shoots it bore above the cut, and everything that stood on it there
+    const stayKids: string[] = [];
+    for (const cid of axis.children) {
+      const c = this.axes.get(cid)!;
+      if (c.parent!.pointIndex >= keep) {
+        c.parent = { axisId: upper.id, pointIndex: c.parent!.pointIndex - keep };
+        upper.children.push(cid);
+      } else stayKids.push(cid);
+    }
+    axis.children = [...stayKids, upper.id];
+    const move = <T extends { axisId: string; pointIndex: number | null; cutOff?: OnCutPiece }>(byAxis: Map<string, T[]>) => {
+      const list = byAxis.get(axis.id);
+      if (!list) return;
+      const keepHere: T[] = [];
+      const goes: T[] = [];
+      for (const o of list) {
+        // what an earlier cut took off stays on its own piece, drawn from this stem
+        if (!o.cutOff && (o.pointIndex === null || o.pointIndex >= keep)) {
+          o.axisId = upper.id;
+          if (o.pointIndex !== null) o.pointIndex -= keep;
+          goes.push(o);
+        } else keepHere.push(o);
+      }
+      byAxis.set(axis.id, keepHere);
+      if (goes.length) byAxis.set(upper.id, goes);
+    };
+    move(this.leavesByAxis);
+    move(this.fruitsByAxis);
+    move(this.appendagesByAxis);
+    move(this.budsByAxis);
+    for (const n of plant.leafNodes) {
+      if (n.axisId === axis.id && n.pointIndex >= keep) {
+        n.axisId = upper.id;
+        n.pointIndex -= keep;
+      }
+    }
+    for (const b of plant.pendingLaterals) {
+      if (b.parentId === axis.id && b.pointIndex >= keep) {
+        b.parentId = upper.id;
+        b.pointIndex -= keep;
+      }
+    }
+    for (const w of plant.pendingWhips) {
+      if (w.hostId === axis.id && w.pointIndex >= keep) {
+        w.hostId = upper.id;
+        w.pointIndex -= keep;
+      }
+    }
+    this.joins.moveEnds(axis.id, upper.id, keep);
+    // it stands where the stem stood in the plant's order, so that the plant's day goes as it did
+    this.axes.set(upper.id, upper);
+    plant.axisIds.splice(plant.axisIds.indexOf(axis.id) + 1, 0, upper.id);
+    this.cutFree.push(upper.id);
+    this.livedOn.push({ eventId, day: this.day, plantId: plant.id, stubId: axis.id, upperId: upper.id, through, lengthM: this.lengthOf(upper) });
+  }
+
+  /**
+   * The plants whose wood is on the network today: those with an end of a join that conducts, and those with a stem a
+   * cut left living through one. Null where there are none, which is every run with no join conducting.
+   */
+  private networkPlants(): Set<string> | null {
+    const conduits = this.conduits();
+    if (!conduits.length && !this.cutFree.length) return null;
+    const out = new Set<string>();
+    for (const c of conduits) for (const e of c.ends) out.add(this.axes.get(e.axisId)!.plantId);
+    for (const id of this.cutFree) {
+      const a = this.axes.get(id)!;
+      if (a.removedDay === null) out.add(a.plantId);
+    }
+    return out.size ? out : null;
+  }
+
+  /**
+   * The pipe model on the network (`pipeLoads` in network.ts): each point is as thick as what passes through it on
+   * its own stem, pipes running towards the nearest roots along the wood and, where it goes down more than one way,
+   * shared by the cross-section of each way just below (`PIPE_SPLIT_POWER`). That cross-section is taken as it stood at
+   * the last year's end, so that bringing thickness up to another day can be repeated. The kept share of a tree's
+   * pipes is added at the year's end only, as in `thicken`.
+   */
+  private thickenNetwork(ids: ReadonlySet<string>, yearEnd: boolean): void {
+    const axes: Axis[] = [];
+    for (const id of ids) {
+      const plant = this.plants.get(id)!;
+      if (plant.status !== 'alive') continue;
+      for (const aid of plant.axisIds) {
+        const a = this.axes.get(aid)!;
+        if (a.removedDay === null && a.alive > 0) axes.push(a);
+      }
+    }
+    const rules = new Map<string, { tipMm2: number; perMetreMm2: number; branchShare: number; kept: number }>();
+    const ruleOf = (a: Axis) => {
+      const taxonId = this.plants.get(a.plantId)!.taxonId;
+      let r = rules.get(taxonId);
+      if (!r) {
+        const { model } = this.scenario.taxa.get(taxonId)!;
+        r = { tipMm2: param(model, 'thickening.tipRadiusSquaredMm2'), perMetreMm2: param(model, 'thickening.radiusSquaredPerMetreMm2'), branchShare: param(model, 'thickening.branchShare'), kept: yearEnd ? (known(model, 'thickening.pipesKeptShare') ?? 0) : 0 };
+        rules.set(taxonId, r);
+      }
+      return r;
+    };
+    const power = PIPE_SPLIT_POWER.value!;
+    const weight = (a: Axis, i: number) => {
+      const key = `${a.id}:${i}`;
+      let r = this.splitBasis.get(key);
+      if (yearEnd || r === undefined) {
+        r = a.radiusMm[i]!;
+        this.splitBasis.set(key, r);
+      }
+      return (r * r) ** power;
+    };
+    const loads = pipeLoads(axes, this.conduits(), ruleOf, weight);
+    for (const a of axes) {
+      const kept = ruleOf(a).kept;
+      const r2s = loads.get(a.id)!;
+      for (let i = 0; i < a.alive; i++) {
+        const was = a.radiusMm[i]!;
+        const r2 = r2s[i]!;
+        a.radiusMm[i] = kept > 0 ? Math.sqrt(Math.max(was * was, r2 + kept * was * was)) : Math.max(was, Math.sqrt(r2));
+      }
     }
   }
 
-  /** Each point of a stem is as thick as the length of stem it carries: the pipe model, never shrinking. */
-  thicken(plant: Plant): void {
+  /**
+   * A cut at a named place (`cut_at`): the stem the plan names, cut through at the point it names. What it removes is
+   * what is left with no way down to roots: as any cut where no join conducts above it, and where one does, only the
+   * stretch the cut goes through (`splitAt`). The stub is left to shoot again from below the cut, or taken out with
+   * its roots. Returns what the log says of it.
+   */
+  private cutAtPlace(plant: Plant, e: Extract<GardenerEvent, { type: 'cut_at' }>, fx: EventRecord['effects']): string {
+    const c = e.cut;
+    const standing = (a: Axis | undefined): a is Axis => !!a && a.removedDay === null && a.alive > 1;
+    let axis: Axis | undefined;
+    if (c.stemAt !== undefined) {
+      const join = this.joins.joins.find((j) => j.id === c.stemAt);
+      if (!join) return `nothing done: the join "${c.stemAt}" has not been made`;
+      axis = this.axes.get(join.ends.find((x) => x.plantId === plant.id)?.axisId ?? '');
+      if (!standing(axis)) return `nothing done: ${plant.id} has no standing stem at the join "${c.stemAt}"`;
+    } else if (c.at) {
+      const at = c.at;
+      const near = plant.axisIds
+        .map((id) => this.axes.get(id)!)
+        .filter((a) => standing(a) && (a.role === 'leader' || a.role === 'lateral'))
+        .map((a) => ({ a, ...nearestPoint(a, at) }))
+        .sort((x, y) => x.m - y.m)[0];
+      if (!near || near.m > c.reachM) return `nothing done: no stem of ${plant.id} comes within ${c.reachM.toFixed(2)} m of the place`;
+      axis = near.a;
+    } else {
+      axis = plant.axisIds.map((id) => this.axes.get(id)).find((a) => standing(a) && a!.parent === null);
+      if (!standing(axis)) return `nothing done: ${plant.id} has no standing main stem`;
+    }
+    const foot = this.scenario.bower.rootStations.find((s) => s.id === plant.stationId)!.position.z;
+    let k: number;
+    if (c.heightM !== undefined) {
+      k = -1;
+      for (let i = 0; i < axis.alive; i++) {
+        if (axis.contact[i]!.z - foot >= c.heightM - 1e-9) {
+          k = i;
+          break;
+        }
+      }
+      if (k < 0) return `nothing done: ${axis.id} does not reach ${c.heightM.toFixed(2)} m above the foot of ${plant.id}`;
+    } else k = nearestPoint(axis, c.at!).i;
+    if (k >= axis.alive - 1) return `nothing done: the place is at the tip of ${axis.id}, and there is nothing above it to cut`;
+    const where = `${(axis.contact[k]!.z - foot).toFixed(2)} m above the foot of ${plant.id}, ${axis.lengthAt[k]!.toFixed(2)} m along it`;
+    const standingJoins = new Set(this.joins.joins.filter((j) => j.partedDay === null));
+    const lived = this.livedOn.length;
+    this.cutAt(axis, axis.lengthAt[k]!, e.id, fx);
+    const across = this.livedOn.length > lived ? this.livedOn[this.livedOn.length - 1]! : null;
+    let said = across
+      ? `cut ${axis.id} through at ${where}: what was above, ${across.lengthM.toFixed(2)} m of stem with everything on it, lives on as ${across.upperId}, through join${across.through.length === 1 ? '' : 's'} ${across.through.map((j) => `"${j}"`).join(', ')}, which ${across.through.length === 1 ? 'conducts' : 'conduct'}`
+      : `cut ${axis.id} through at ${where}: ${fx.stemRemovedM.toFixed(2)} m of stem above the cut had no way down to roots and went, with ${fx.axesRemoved} shoot${fx.axesRemoved === 1 ? '' : 's'} it bore`;
+    const from = conductsFromState(this.scenario);
+    for (const j of this.joins.joins) {
+      if (!standingJoins.has(j) || j.partedDay !== this.day) continue;
+      const when = conductsFromDay(j, from);
+      said += `; join "${j.id}" went with it, ${when === null ? 'which on its draw does not take' : `which is ${stateOn(j, this.day)!.replace('_', ' ')} and would conduct only from ${this.calendar.dateOf(when).iso}`}`;
+    }
+    if (c.stub === 'taken_out') {
+      this.removeAxis(axis, e.id, fx);
+      said += `; the stub was taken out with its roots`;
+    } else if (c.stub === 'kept_bare') {
+      axis.tip = { state: 'stopped', reason: 'cut at a place, and kept bare of shoots' };
+      // no bud of it is let break: no side shoot, spur, lateral or long shoot starts on it again
+      plant.leafNodes = plant.leafNodes.filter((n) => n.axisId !== axis.id);
+      plant.pendingLaterals = plant.pendingLaterals.filter((l) => l.parentId !== axis.id);
+      plant.pendingWhips = plant.pendingWhips.filter((w) => w.hostId !== axis.id);
+      said += '; the stub is kept on its roots and bare of shoots';
+    } else {
+      axis.tip = { state: 'stopped', reason: 'cut at a place' };
+      if (!plant.pendingRegrowth.includes(axis.id)) plant.pendingRegrowth.push(axis.id);
+      said += '; the stub is left to shoot again';
+    }
+    const gone = this.sweep(e.id, fx);
+    if (gone.length) said += `; ${gone.length} more stem${gone.length === 1 ? '' : 's'} left with no way down went too`;
+    if (!plant.axisIds.some((id) => standing(this.axes.get(id)))) this.die(plant, e.id, 'was cut, and nothing of it lives on');
+    return said;
+  }
+
+  // =========================================================================
+  // Year end: thickening and the yearly account
+  // =========================================================================
+  private closeYear(date: CalendarDate): void {
+    // the plants whose wood is joined by joins that conduct thicken together, once
+    const net = this.networkPlants();
+    if (net) this.thickenNetwork(net, true);
+    for (const plant of this.plants.values()) {
+      if (plant.status === 'removed') continue;
+      // a plant that died during the year still has that year to account for
+      if (plant.status === 'alive' && !net?.has(plant.id)) this.thicken(plant, true);
+      this.summaries.push(this.summarise(plant, date.year));
+      this.yearStats.set(plant.id, { initiated: 0, opened: 0, lost: 0, fruits: 0 });
+    }
+    // how thick the stems are at each join, now that they have thickened: what the tie and the report read
+    this.joins.yearEnd(this, date.year);
+  }
+
+  /**
+   * Each point of a stem is as thick as the length of stem it carries: the pipe model, never shrinking. Where the model
+   * says a share of last year's pipes is kept in the wood (`thickening.pipesKeptShare`, a tree's), that share of what
+   * the point was is added to what it carries now, so it goes on thickening while what it carries stays the same.
+   * That share is a year's growth and is added only at the year's end (`yearEnd`); brought up to another day, as the
+   * render data does, a stem is only made as thick as what it carries, which is safe to repeat. Until 8 December 2026
+   * every call added the share again, so each render data or design report grew a tree's stems by another year's.
+   */
+  thicken(plant: Plant, yearEnd = false): void {
+    // a plant whose wood a conducting join joins to another's, or that a cut left living through one, thickens on the
+    // network (`thickenNetwork`); every other, as it always has
+    const net = this.networkPlants();
+    if (net?.has(plant.id)) {
+      this.thickenNetwork(net, yearEnd);
+      return;
+    }
     const { model } = this.taxon(plant);
     const tip = param(model, 'thickening.tipRadiusSquaredMm2');
     const perM = param(model, 'thickening.radiusSquaredPerMetreMm2');
     const share = param(model, 'thickening.branchShare');
+    // unknown or 0 for every climber: their stems are exactly as they were before this was added
+    const kept = yearEnd ? (known(model, 'thickening.pipesKeptShare') ?? 0) : 0;
     const carried = new Map<string, Map<number, number>>();
     for (let k = plant.axisIds.length - 1; k >= 0; k--) {
       const axis = this.axes.get(plant.axisIds[k]!)!;
@@ -3005,7 +3622,8 @@ export class Simulation {
       for (let i = axis.alive - 1; i >= 0; i--) {
         if (i < axis.alive - 1) r2 += perM * (axis.lengthAt[i + 1]! - axis.lengthAt[i]!);
         r2 += from?.get(i) ?? 0;
-        axis.radiusMm[i] = Math.max(axis.radiusMm[i]!, Math.sqrt(r2));
+        const was = axis.radiusMm[i]!;
+        axis.radiusMm[i] = kept > 0 ? Math.sqrt(Math.max(was * was, r2 + kept * was * was)) : Math.max(was, Math.sqrt(r2));
       }
       // only the permanent framework thickens what bears it: spurs and the year's shoots are too slight to count
       if (axis.parent && (axis.role === 'leader' || axis.role === 'lateral')) {
@@ -3053,3 +3671,16 @@ export class Simulation {
 
 /** What tells the decisions of a shoot that took hold from the air from every other decided at the same place. */
 const HOLD_SALT = { route: 1103 } as const;
+
+/** A cut whose upper part lived on through a join that conducts: the stub, what lives on and the joins it went through. */
+export interface LivedOn {
+  eventId: string;
+  day: number;
+  plantId: string;
+  stubId: string;
+  upperId: string;
+  /** The joins crossed on the way down found, from the cut. */
+  through: string[];
+  /** Length of stem that lived on, m. */
+  lengthM: number;
+}

@@ -132,6 +132,7 @@ registry.
 | `rooms[].crown.section` | `base_slope_deg`, `top_slope_deg`, `fullness` | the shape of the crown between its base ring and its top ring. With the crown's `radius_m` and `height_m` this makes a lantern (the default), a flared basket (top slope over 90), a dome (steep base, level top), a flat ring round an open oculus (height equal to the lantern base height), or a trunk that comes down to the floor (height 0, top slope -90). |
 | `timber.arches.type` | `edge`, `paired`, `none` | `edge`: one arch per bay on the roof's edge, the lattice housed into it. `paired`: the earlier light arch on the edge with a heavier one standing proud. |
 | `timber.arches.hoops_m`, `hoop_nudge_m` | list of distances | hoops following each arch inside it, lying in the roof, each one member from pier to pier; empty for none |
+| `timber.arches.ease_m` | metres (0.3) | the length over which an arch's bend grows from nothing where its straight leg ends, so that the leg does not give way to the arch's radius at one point. It costs a little radius: the tightest of `six-bay-radial-v3`'s arches is 1.63 m. |
 | `timber.lattice.type` | `spiral`, `none` | the lattice generator |
 | `timber.lattice.lean_deg`, `lean_top_deg`, `lean_rim_deg` | degrees | the angle ribs hold to the roof's meridians, and optionally the angle they straighten to at the crown and turn to by the arches |
 | `timber.lattice.land_square_m`, `land_gap_m` | metres | within this distance of an arch a rib turns to meet it squarely (0 lets it hold its course), and neighbouring feet are kept this far apart along the arch |
@@ -139,13 +140,34 @@ registry.
 | `timber.lattice.ribs_per_family` | count | ribs of each hand per tier, evenly spaced along the crown ring (a long room has a longer ring and wants more) |
 | `timber.lattice.tiers` | list | each tier is a family with its own section, starting at the top ring, part-way up the lantern or at a ring on the canopy |
 | `timber.lattice.gather_m` | metres | ribs passing nearer than this to a pier are drawn into it and stand on the floor as legs |
-| `timber.piers` | `legs`, `gap_m`, `ring_radius_m` | whether gathered ribs become legs, and how tightly the legs of a pier are packed |
+| `timber.piers` | `legs`, `gap_m`, `ring_radius_m`, `knee_drop_m` | whether gathered ribs become legs, how tightly the legs of a pier are packed, and how far below the pier's top a leg stops being straight and starts to turn into the roof. Without `knee_drop_m` each leg's knee is as far down as its first run in the roof is long; a longer drop gives the corner more room, up to a point (`design/six_bay_radial.json` has 0.8 m, which takes its tightest hoop from a radius of 0.76 m to 0.99 m). |
 | `timber.crown` | `seat_m` | how far the heads of the ribs are let into the crown ring |
 | `timber.joints` | `lap_order`, `lap_clearance_m`, `housing_depth_m`, `max_piece_length_m`, `cut_meshes`, `solver` | which member of a lap is notched on which face, clearances and depths, where long members are spliced, and how joints are cut into the meshes: `milled` (every joint, by boolean), `notches` (laps only, stepped into the sweep) or `none` |
 | `timber.sections_m` | width, depth per family | every family's section; the lattice families share one depth so that they lie flush |
 
 Shape parameters under each room's `shape` (arch profile, canopy, pier funnel,
 lantern) reshape the roof surface that all of the above lies in.
+
+### Fair curves
+
+A bent timber cannot change from one radius to another at a point, so no centre
+line here does. Every member's centre line is drawn through its points the way a
+batten would lie through them (`centreline.fair`): its bend changes gradually
+all the way along, round a closed ring as well, and across the point where the
+ring's curve starts and ends. A leg is exactly straight from the floor to its
+knee, and its bend grows from nothing there. The way a section turns along its
+member is faired in the same way, over the member's length; before, it turned
+at one steady rate between two anchors and at another after, which put a crease
+of up to 9 degrees across the edges of a hoop.
+
+`tests/test_radial.py` holds a design to this: no step in any member's bend at
+a join (under 0.000001 per metre), no crease in any edge (under 0.1 degrees),
+every leg straight. A snapshot stores its curves rounded to 0.01 mm, which
+leaves steps of up to 0.002 per metre in the files of `six-bay-radial-v3`:
+nothing a timber could show. Before, a rib of `six-bay-radial-v1` was scheduled
+at a radius of 0.68 m that it held for under 40 mm of its 6.5 m. The tightest
+radii are now real ones: 0.99 m in a hoop 220 mm deep, 1.04 m in a rib. Whether
+those can be bent is the fabricator's to say.
 
 ## Joints
 
@@ -372,6 +394,85 @@ Two things it found about the generator, which any drawing of a changing room ha
   then up to 5 m longer or shorter in the next state. On the first tour this happens at 24 of 54 steps. Ribs are
   therefore measured from their heads, so that the part two states share is compared like for like.
 
+## A costing set for a fabricator
+
+`scripts/costing_set.py <snapshot>` makes what a timber fabricator needs to give a first price, from a snapshot and
+nothing else. No Blender, about two minutes. It reads `../releases/<snapshot>/`, changes nothing there, and writes
+`output/costing/<snapshot>/`, which git ignores: the set is remade the same from the snapshot.
+
+```bash
+pip install openpyxl ezdxf rhino3dm        # once; numpy, scipy and matplotlib are needed too
+python scripts/costing_set.py six-bay-radial-v3 --date "4 December 2026"
+```
+
+| File | What it is |
+|---|---|
+| `<snapshot>-drawings.pdf` | A3 sheets: cover and notes, the model's renders where there are any, plan, elevation and section, where each part type is, one sheet a part type, the schedule, the joints |
+| `<snapshot>-schedule.xlsx` | Part types, every member, joints |
+| `<snapshot>-centrelines.dxf` | Centre lines as splines (the snapshot's exact curves) and each member's edges, in millimetres |
+| `<snapshot>-model.3dm` | The same for Rhino, with each member as a solid: its ends cut and its joints milled |
+| `<snapshot>-cad.zip` | The DXF and the 3dm together, small enough to send |
+
+A bender prices a curved member from its section, its length, how tightly it bends and whether it bends one way or
+two. `costing/analysis.py` measures exactly that on the snapshot's own curves: each member's bending in the
+direction of its section's depth and in the direction of its width, and how far its section turns along it. Members
+that are the same shape, or mirror images, are one part type: `six-bay-radial-v3` is 111 members in 13.
+
+**One source for the renders and the line drawings.** A snapshot's `bower.glb` holds every member as Blender made
+it: swept, its ends cut to the planes they meet on, every lap, housing, seat and mitre milled out of it. The renders
+show those meshes. The line drawings, the DXF's edges and the 3dm's solids are made from the same meshes
+(`costing/milled.py`), with hidden lines removed (`costing/hidden.py`), so a joint is never worked out a second
+time and the two cannot disagree. An edge is drawn where the mesh turns by more than 30 degrees, the model's own
+rule for a sharp edge. A part sheet looks at the face of the part with more cut into it.
+
+The first set was not made this way. It swept each member's section along its centre line and stopped it square at
+both ends, so two arch halves that the model mitres at the apex were drawn as two pieces that did not meet. A
+snapshot with no `bower.glb` is still drawn like that, and its sheets say so.
+
+Two faults the first set found in `six-bay-radial-v1`, both since put right in the generator and absent from
+`six-bay-radial-v3`:
+
+- **A centre line's bend stepped where two of its cubics met.** A rib was scheduled at a radius of 0.68 m that it
+  held for under 40 mm. See Fair curves. The set still schedules two radii for each part: the tightest read over
+  half a metre, as a template would read it, and the tightest at a point. On a fair curve they are close.
+- **Two laps on a closed ring were scheduled as long as the ring** (24.029 m), because they sat where the ring's
+  curve starts and ends. `joints.py` now measures a lap across that point like any other: 0.2 m.
+
+One thing the set says of `six-bay-radial-v3` that the generator does not yet answer: **how the lattice goes
+together.** The walls of a lap are the sides of the member that crosses, which stand square to the roof there, so
+the outer member goes on along the roof's normal at that lap, give or take 1.6 degrees (a 3 mm clearance over a
+notch 110 deep). A member that lies outside two or more others goes on to all of them at once. `Snapshot.entry()`
+in `costing/analysis.py` asks whether one straight line serves all of those laps: for none of the 78 such members
+does it, because the roof turns by up to 64 degrees between the laps of one member. Which member lies outside
+which never runs in a loop, so there is an order to place them in. The joints sheet says all this and asks the
+fabricator how they would have it go together: shorter pieces, or laps cut to one line of entry.
+
+`scripts/lattice_entry.py <snapshot>` works out what each way of putting that right would take, from
+`costing/entry.py`: for any group of laps that one piece goes on to together it finds the best line, and how far
+each lap's wall then has to open at the face (the notch's depth times the tangent of the angle between the line
+and the wall). It draws the result into `output/assembly/`, which git ignores. For `six-bay-radial-v3`:
+
+| Way | What it takes |
+|---|---|
+| 1. Whole members, each lap opened to its member's one line | A lap opens by 19 mm at the median and 50 at the worst; 296 of 384 open by more than 10. Taken off the member that crosses instead, an opening is 18% of that member's width at the median and 63% at the worst |
+| 2. Shorter pieces, each on a line of its own | For no lap to open by more than 3 mm the 84 ribs become 330 pieces; 10 mm, 192 pieces; 20 mm, 138. With the pieces meeting over crossings: 20 mm, 144 pieces, 54 of their 60 breaks hidden from the room |
+| 3. The same members stacked in three layers, 100 deep and seated 15 into each other | Whole members; a seat opens by 3 mm at the median and 7 at the worst; the lattice is 270 deep where it is 220 |
+
+Ways 1 and 2 keep the lattice flush, on one layer, and an opening in them need not show. It can be a gap, the
+notch wider at its face. Or it can come off the member that passes through the notch, which then keeps its full
+width at the face and is narrower by the opening at mid-depth, the notch's wall leaning to match: the joint is
+tight on both faces of the lattice, and what is given up is timber inside the joint (20 mm is a third of the
+narrowest rib's width). A break between two pieces can sit over a crossing, where the member that crosses hides it
+from the room. Neither the leaned walls nor the breaks are in the generator, and no break has a fixing designed.
+
+The opening goes with the depth of the notch and with how fast the roof turns (about 17 degrees a metre here,
+a radius near 3.3 m), not with which member lies outside which: the model's order is every clockwise rib inside every anticlockwise one, and two
+other orders that were tried need more pieces, not fewer.
+Way 3's figures are way 1's scaled to the shallower seat, not a lattice remodelled in layers. The members' housed
+ends bind as well, whichever way is taken, and are not worked out. `--solids` checks the sums against the
+finished timbers and needs Blender's Python module: pulled back along its best line, none of the 78 comes off,
+and each first cuts into a neighbour at 0.9 of the distance the sums give, at the median.
+
 ## Regenerate the scene
 
 In Blender (5.1 or later), from the Python console, the Text Editor or the MCP connector:
@@ -393,6 +494,7 @@ runpy.run_path(r"C:\BOWER\Auxin\bower-blender\scripts\generate.py")["main"]()
 | `scripts/gate2_notches_view.py` | Renders a close view with the ribs of one hand left out, so the lap notches can be seen. |
 | `scripts/training_lines.py` | Builds the design with its training lines, measures every cable against the timber meshes as milled, and renders them: close views at true size (`views/lines_*.png`), and diagrams of where the cables run, each drawn as a plain line thick enough to follow with its standoffs left out: training lines blue, feeders red, hand-overs green (`views/lines_diagram_*.png`). Writes `output/training_lines.json`. Runs without a window too: `blender --background --factory-startup --python scripts/training_lines.py`. |
 | `scripts/export_snapshot.py` | Writes a named, frozen copy of the model to `../releases/<name>/` for other work to link or read. See `../releases/README.md`. |
+| `scripts/export_headless.py` | The same without a window, and without the Blender application if need be: see `../releases/README.md`, "Making one". Writes how it went to `output/export_<name>.log`. |
 | `scripts/gate1_demo.py` | The same four edits, reported at envelope level. |
 | `scripts/gate0.py` | Rebuilds the Gate 0 test member from `design/gate0_member.json`. |
 
@@ -454,6 +556,9 @@ bower/blender_scene.py          writes the design into Blender, at outline, draf
 bower/blender_ui.py             the panel: sliders, live handles, rebuild buttons
 scripts/                        entry points run inside Blender
 scripts/tour_states.py          every state between a list of forms, and a trial building at each (no Blender)
+scripts/costing_set.py          a costing set for a fabricator from a snapshot: drawings, schedule, DXF, 3dm (no Blender)
+scripts/lattice_entry.py        what it would take for a snapshot's lapped lattice to go together, way by way (no Blender)
+costing/                        what that script is made of: measuring, hidden-line drawing, sheets, exports
 tests/                          geometry, topology and timber tests
 output/bower_v1.blend           the scene as last saved
 output/member_schedule.csv      one row per primary member
