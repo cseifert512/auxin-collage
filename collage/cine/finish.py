@@ -10,7 +10,7 @@ name in over the last beats, and writes the same files a garden.py reel has:
 Use (from collage/):
   python -P cine/finish.py <name> <frames folder or mp4> --song="Aruarian Dance - Nujabes.mp3"
          --start-beat=96 --beats=32 [--name-beat=30.5] [--name-y=0.2] [--name-width=0.5]
-         [--ink=53,77,64 | --ink=paper] [--credit="..."]
+         [--name-fade=0.35] [--ink=53,77,64 | --ink=paper] [--credit="..."]
 
 The name is the flat wordmark with its line (brand/bower-wordmark-tagline.png), no paper, edge or shadow.
 """
@@ -98,7 +98,7 @@ def main():
         x0 = (W - cw) // 2; y0 = int(H * ny - m.height / 2)
         card = (alpha[:, :, None], x0, y0, np.array(ink, np.float32))
         k = int(nb) - 1; f_on = (beat_s[k] + (nb - int(nb)) * (beat_s[k + 1] - beat_s[k])) * FPS
-        f_fade = (beat_s[k + 1] - beat_s[k]) * FPS / 2
+        f_fade = (beat_s[k + 1] - beat_s[k]) * FPS * float(opt("name-fade", "0.35"))    # beats the name takes to come up
 
     silent = os.path.join(tmp, "silent.mp4")
     enc = subprocess.Popen([FF, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS),
