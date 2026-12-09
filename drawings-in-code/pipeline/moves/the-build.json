@@ -1,0 +1,381 @@
+{
+ "frames": 580,
+ "place": "water",
+ "wind": false,
+ "about": "the-build: the grown Bower for four beats, then the still water bare, the members landing on the beat (arches, hoops, rings, then bay by bay going round, in an order assembly.json allows), the climbers growing ten summers, and back to the first frame; one looping sway of the camera",
+ "loop": {
+  "centre": [
+   0,
+   7.28,
+   0
+  ],
+  "radius": 34.0,
+  "height": 2.0,
+  "angleDeg": 38,
+  "swingDeg": 6,
+  "radiusSwing": 0.8,
+  "heightSwing": 0.1,
+  "fov": 50,
+  "focus": 34.0,
+  "sun": [
+   172,
+   6.2
+  ]
+ },
+ "beats": {
+  "grid": "../../../collage/beats/aruarian-dance-nujabes.json",
+  "start": 96
+ },
+ "phases": [
+  {
+   "fromBeat": 1,
+   "show": "grown"
+  },
+  {
+   "fromBeat": 5,
+   "show": "build",
+   "schedule": [
+    [
+     6,
+     [
+      "R1.B1.arch.L"
+     ]
+    ],
+    [
+     7,
+     [
+      "R1.B1.arch.R"
+     ]
+    ],
+    [
+     8,
+     [
+      "R1.B2.arch.L"
+     ]
+    ],
+    [
+     9,
+     [
+      "R1.B2.arch.R"
+     ]
+    ],
+    [
+     9.5,
+     [
+      "R1.B3.arch.L",
+      "R1.B3.arch.R"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     10.0,
+     [
+      "R1.B4.arch.L",
+      "R1.B4.arch.R"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     10.5,
+     [
+      "R1.B5.arch.L",
+      "R1.B5.arch.R"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     11.0,
+     [
+      "R1.B6.arch.L",
+      "R1.B6.arch.R"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     11.5,
+     [
+      "R1.B1.hoop0",
+      "R1.B1.hoop1"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     12.0,
+     [
+      "R1.B2.hoop0",
+      "R1.B2.hoop1"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     12.5,
+     [
+      "R1.B3.hoop0",
+      "R1.B3.hoop1"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     13.0,
+     [
+      "R1.B4.hoop0",
+      "R1.B4.hoop1"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     13.5,
+     [
+      "R1.B5.hoop0",
+      "R1.B5.hoop1"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     14.0,
+     [
+      "R1.B6.hoop1",
+      "R1.B6.hoop0"
+     ],
+     {
+      "stagger": 2
+     }
+    ],
+    [
+     14.5,
+     [
+      "R1.ring.fill"
+     ]
+    ],
+    [
+     15,
+     [
+      "R1.ring.fine"
+     ]
+    ],
+    [
+     15.5,
+     [
+      "R1.rib.cw.07",
+      "R1.rib.cw.08",
+      "R1.fill.cw.06",
+      "R1.fill.cw.07",
+      "R1.fine.cw.11",
+      "R1.fine.cw.12",
+      "R1.fine.cw.13",
+      "R1.fine.ccw.22"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     16.0,
+     [
+      "R1.rib.cw.09",
+      "R1.rib.cw.10",
+      "R1.fill.cw.08",
+      "R1.fill.cw.09",
+      "R1.fine.cw.15",
+      "R1.fine.cw.16",
+      "R1.fill.ccw.00",
+      "R1.fine.cw.17",
+      "R1.fine.ccw.02"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     16.5,
+     [
+      "R1.rib.cw.11",
+      "R1.rib.cw.00",
+      "R1.fill.cw.10",
+      "R1.fill.cw.11",
+      "R1.fine.cw.19",
+      "R1.fine.cw.20",
+      "R1.fill.ccw.02",
+      "R1.fine.cw.21",
+      "R1.fine.ccw.06"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     17.0,
+     [
+      "R1.rib.cw.01",
+      "R1.rib.cw.02",
+      "R1.fill.cw.00",
+      "R1.fill.cw.01",
+      "R1.fine.cw.23",
+      "R1.fine.cw.00",
+      "R1.fill.ccw.04",
+      "R1.fine.cw.01",
+      "R1.fine.ccw.10"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     17.5,
+     [
+      "R1.rib.cw.03",
+      "R1.rib.cw.04",
+      "R1.fill.cw.02",
+      "R1.fill.cw.03",
+      "R1.fine.cw.03",
+      "R1.fine.cw.04",
+      "R1.fill.ccw.06",
+      "R1.fine.cw.05",
+      "R1.fine.ccw.14"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     18.0,
+     [
+      "R1.rib.cw.05",
+      "R1.rib.cw.06",
+      "R1.fill.cw.04",
+      "R1.fill.cw.05",
+      "R1.fill.ccw.09",
+      "R1.fine.cw.07",
+      "R1.rib.ccw.08",
+      "R1.fine.cw.08",
+      "R1.fill.ccw.08",
+      "R1.fine.cw.09",
+      "R1.rib.ccw.09",
+      "R1.fine.ccw.18",
+      "R1.fine.ccw.19",
+      "R1.fine.ccw.20"
+     ],
+     {
+      "stagger": 1.08
+     }
+    ],
+    [
+     18.5,
+     [
+      "R1.fill.ccw.11",
+      "R1.rib.ccw.10",
+      "R1.fill.ccw.10",
+      "R1.rib.ccw.11",
+      "R1.fine.ccw.23",
+      "R1.fine.ccw.00"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     19.0,
+     [
+      "R1.fill.ccw.01",
+      "R1.rib.ccw.00",
+      "R1.rib.ccw.01",
+      "R1.fine.ccw.03",
+      "R1.fine.ccw.04"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     19.5,
+     [
+      "R1.fill.ccw.03",
+      "R1.rib.ccw.02",
+      "R1.rib.ccw.03",
+      "R1.fine.ccw.07",
+      "R1.fine.ccw.08"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     20.0,
+     [
+      "R1.fill.ccw.05",
+      "R1.rib.ccw.04",
+      "R1.rib.ccw.05",
+      "R1.fine.ccw.11",
+      "R1.fine.ccw.12"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     20.5,
+     [
+      "R1.fill.ccw.07",
+      "R1.rib.ccw.06",
+      "R1.rib.ccw.07",
+      "R1.fine.ccw.15",
+      "R1.fine.ccw.16"
+     ],
+     {
+      "stagger": 1.6
+     }
+    ],
+    [
+     21,
+     [
+      "R1.ring.top"
+     ],
+     {
+      "frames": 22
+     }
+    ]
+   ]
+  },
+  {
+   "fromBeat": 21,
+   "show": "grow",
+   "days": {
+    "summers": [
+     "06-01",
+     "08-31"
+    ]
+   }
+  },
+  {
+   "fromBeat": 31,
+   "show": "grown"
+  }
+ ],
+ "lens": {
+  "haze_rgb": [
+   240,
+   222,
+   204
+  ],
+  "sky_haze": 0.08,
+  "haze": 0.35
+ }
+}

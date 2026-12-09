@@ -144,7 +144,8 @@ paper.scene.add(plants.group);
 // ?place: the place round it drawn too (place.ts): ground, meadow, the site's trees and walls, a far tree line, sky
 if (url.has('place')) {
   const { drawPlace } = await import('./place.ts');
-  paper.scene.add(drawPlace(paper, described, makeLeafTexture()).group);
+  const setting = (['water', 'clouds'] as const).find((k) => url.get('place') === k) ?? 'meadow';
+  paper.scene.add(drawPlace(paper, described, makeLeafTexture(), setting).group);
 }
 
 // ---- the line of time --------------------------------------------------------------------------------------------
@@ -458,6 +459,20 @@ Object.assign(window, {
   studio: {
     /** The sun put where it is on a day of the year at an hour (the site's latitude and bearing), shade redrawn. */
     sun: (dayOfYear: number, hour: number) => paper.setSun(sunAt(dayOfYear, hour)),
+    /** The members, in the order they go in (assembly.json), for a film that times them itself. */
+    members: () => assembly.lines,
+    /**
+     * Each member posed for one frame of such a film: an offset from its seat (metres, three.js axes) or null for
+     * not there yet; null for the whole list gives the building back to the line of time. Shade is redrawn.
+     */
+    pose(offsets: (number[] | null)[] | null) {
+      assembly.pose(offsets);
+      if (!offsets) {
+        state.drawnAt = Number.NaN;
+        built = assembly.set(1);
+      }
+      paper.shadeChanged();
+    },
     growth,
     plants,
     paper,

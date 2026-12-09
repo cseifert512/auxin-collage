@@ -64,7 +64,30 @@ export function makeAssembly(timber: Timber, plan: AssemblyPlan) {
   const n = parts.length;
 
   /** Put the building at `progress` through its assembly: 0 nothing drawn, DESIGN_SHARE every centre line, 1 standing. */
+  /**
+   * Each member posed as asked, for a film that sets its own timing (pipeline/moves.mjs "build"): an offset from its
+   * seat in metres, three.js axes, or null to leave it out. Drawn as the built timber is drawn (its own ink edges, no
+   * red, no centre lines). While posed, `set` changes nothing; `pose(null)` gives the building back to `set`.
+   */
+  let posed = false;
+  function pose(offsets: (readonly number[] | null)[] | null): void {
+    posed = !!offsets;
+    if (!offsets) return;
+    timber.lines.visible = false;
+    group.visible = true;
+    parts.forEach((part, i) => {
+      const o = offsets[i] ?? null;
+      part.line.visible = false;
+      part.mesh.visible = part.edges.visible = !!o;
+      if (!o) return;
+      part.mesh.position.set(o[0]!, o[1]!, o[2]!);
+      part.edges.position.set(o[0]!, o[1]!, o[2]!);
+      part.edges.material = timber.ink;
+    });
+  }
+
   function set(progress: number): AssemblyState {
+    if (posed) return { phase: 'assembly', placed: 0, of: n, jointsMade: 0, joints: plan.joints, family: '' };
     const p = clamp01(progress);
     const built = p >= 1;
     timber.lines.visible = built;
@@ -118,5 +141,7 @@ export function makeAssembly(timber: Timber, plan: AssemblyPlan) {
     };
   }
 
-  return { group, set, note: plan.note };
+  /** Each member's centre line (three.js axes) and family, in the order it goes in. */
+  const lines = plan.members.map((p) => ({ id: p.id, family: p.family, lengthM: p.lengthM, line: p.line.map((q) => [q[0]!, q[2]!, -q[1]!]) }));
+  return { group, set, pose, lines, note: plan.note };
 }

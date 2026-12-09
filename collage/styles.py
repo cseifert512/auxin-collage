@@ -1418,8 +1418,10 @@ def lens(rgb, depth, focus, index=0, **opt):
     return np.clip(out, 0, 255)
 
 
-def lens_move(raw, outdir, name, quality=94):
-    """A move drawn with --passes=beauty,depth (moves.mjs) through the lens: focus per frame from its move.json."""
+def lens_move(raw, outdir, name, quality=94, chunk=False):
+    """A move drawn with --passes=beauty,depth (moves.mjs) through the lens: focus per frame from its move.json.
+    With chunk, each pass frame is deleted once it is through and no film is made yet: a long move can then be drawn
+    and lensed a stretch at a time (moves.mjs --from --to) without its passes ever all being on disk."""
     import time
     mv = json.load(open(os.path.join(raw, 'move.json')))
     os.makedirs(os.path.join(outdir, 'frames'), exist_ok=True)
@@ -1434,13 +1436,21 @@ def lens_move(raw, outdir, name, quality=94):
             im = im[..., :3] * a + g * (1 - a)
         depth = _decode_depth(os.path.join(raw, 'depth', f))
         focus = mv['frames'][i].get('focus', 12.0)
-        res = lens(im, depth, focus, i)
-        cv2.imwrite(os.path.join(outdir, 'frames', f[:4] + '.jpg'), res.astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
+        res = lens(im, depth, focus, i, **(mv.get('move') or {}).get('lens', {}))
+        dst = os.path.join(outdir, 'frames', f[:4] + '.jpg')
+        if not cv2.imwrite(dst, res.astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality]):
+            if os.path.exists(dst):
+                os.remove(dst)
+            raise IOError('could not write %s (disk full?)' % dst)
+        if chunk:
+            os.remove(os.path.join(raw, 'beauty', f))
+            os.remove(os.path.join(raw, 'depth', f))
         if n % 60 == 0:
             print('  lens %s %s, focus %.1f m, %.2f s a frame' % (name, f[:4], focus, (time.time() - t0) / (n + 1)), flush=True)
     import shutil
     shutil.copy(os.path.join(raw, 'move.json'), os.path.join(outdir, 'move.json'))
-    move_film(name)
+    if not chunk:
+        move_film(name)
 
 
 STUDIO_PAPER = (253, 252, 249)     # the studio's paper, #fdfcf9 (drawings-in-code/studio/src/paper.ts)
@@ -1537,11 +1547,12 @@ def main(argv):
         return
     if pos[0] == 'lens':
         # styles.py lens <move name> [--raw=<passes folder>] [--keep-raw]: out/moves/<name>/raw (beauty, depth) through
-        # the lens into out/moves/<name>/frames as JPEG, then the mp4 and the contact sheet
+        # the lens into out/moves/<name>/frames as JPEG, then the mp4 and the contact sheet. --chunk: only the frames
+        # there now, each pass frame deleted once through, no film (run once more without it at the end)
         name = pos[1]
         raw = os.path.join(HERE, opts['raw']) if 'raw' in opts else os.path.join(HERE, 'out', 'moves', name, 'raw')
-        lens_move(raw, os.path.join(HERE, 'out', 'moves', name), name)
-        if 'keep-raw' not in opts:
+        lens_move(raw, os.path.join(HERE, 'out', 'moves', name), name, chunk='chunk' in opts)
+        if 'keep-raw' not in opts and 'chunk' not in opts:
             import shutil
             shutil.rmtree(raw)
         return

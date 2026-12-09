@@ -2,11 +2,17 @@
 // horizon, a meadow of grass and flowers kept off the paths through the arches and the floor under the crown, the
 // site's own trees and walls (bower-place.json's site.obstructions), a far tree line, and a pale sky.
 //
+// Two places that are not the site, for films that say so (?place=water, ?place=clouds): the Bower standing in a
+// still, shallow lake that runs to the horizon, mirrored in it (a true reflection, drawn from below the water's
+// surface each frame, softened and broken by fine ripples); or on a rounded green hilltop above a sea of cloud with
+// far peaks. Neither is a claim about where a Bower stands.
+//
 // Nothing here is a measurement of the plants. The site's trees and walls stand where the site says, as tall as it
 // says, with crowns as wide as it says; how a tree branches, where a tuft of grass grows and which flower it has are
 // drawn, seeded so every frame of a film draws the same ones. Off by default: without ?place nothing here is loaded.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 type Obstruction = { id: string; kind: string; at?: number[]; heightM: number; crownRadiusM?: number; from?: number[]; to?: number[] };
 type Site = { obstructions?: Obstruction[] };
@@ -219,7 +225,9 @@ function tubes(segments: Segment[], sides: number): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
-export function drawPlace(paper: Paper, described: { site?: Site; stations?: { position: number[] }[] }, leafTex: THREE.Texture) {
+export type Setting = 'meadow' | 'water' | 'clouds';
+
+export function drawPlace(paper: Paper, described: { site?: Site; stations?: { position: number[] }[] }, leafTex: THREE.Texture, setting: Setting = 'meadow') {
   const group = new THREE.Group();
   group.name = 'place';
   const site = described.site ?? {};
@@ -243,7 +251,14 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
     [ga, gb, gc] = [v.x, v.y, v.z];
   }
   // heights in three.js axes: plan (x, y) is three (x, -z)
-  const heightAt = (x: number, z: number) => ga + gb * x - gc * z;
+  const plane = (x: number, z: number) => ga + gb * x - gc * z;
+  const hill = (x: number, z: number) => {
+    const r = Math.hypot(x, z);
+    return plane(x, z) - (r > 10 ? 0.03 * (r - 10) ** 2 : 0);
+  };
+  const heightAt = setting === 'clouds' ? hill : plane;
+  const meadow = setting !== 'water';
+  const site_ = setting === 'meadow';
   const mown = (x: number, z: number) => {
     const px = x;
     const py = -z;
@@ -261,7 +276,8 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
   const meadowDark = new THREE.Color(0xb3b47c);
   const path = new THREE.Color(0xe2dab6);
   const horizon = new THREE.Color(0xefebdf);
-  const gGeo = new THREE.PlaneGeometry(2 * SKY_R, 2 * SKY_R, 300, 300);
+  // on the hill, a disc with rings enough to bend round its shoulders
+  const gGeo = setting === 'clouds' ? new THREE.RingGeometry(0.01, 52, 160, 90) : new THREE.PlaneGeometry(2 * SKY_R, 2 * SKY_R, 300, 300);
   gGeo.rotateX(-Math.PI / 2);
   const gp = gGeo.getAttribute('position') as THREE.BufferAttribute;
   const gcol: number[] = [];
@@ -274,6 +290,7 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
     c.copy(near).lerp(meadowDark, THREE.MathUtils.smoothstep(fbm(x, z, 9), 0.35, 0.75));
     if (mown(x, z)) c.lerp(path, 0.75);
     c.lerp(horizon, THREE.MathUtils.smoothstep(r, 35, 200));
+    if (setting === 'clouds') c.lerp(new THREE.Color(0x9fae74), THREE.MathUtils.smoothstep(r, 14, 45));
     gcol.push(c.r, c.g, c.b);
   }
   gGeo.setAttribute('color', new THREE.Float32BufferAttribute(gcol, 3));
@@ -287,7 +304,7 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
   const ground = new THREE.Mesh(gGeo, groundMat);
   ground.receiveShadow = true;
   ground.name = 'place-ground';
-  group.add(ground);
+  if (meadow) group.add(ground);
 
   // ---- the meadow ----------------------------------------------------------------------------------------------
   const variants = Array.from({ length: 6 }, (_, i) => tuftGeometry(seeded(500 + i), 16 + (i % 3) * 4, i >= 4));
@@ -311,13 +328,18 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
       spots.push({ x, z, s: size * (0.75 + 0.5 * rand()) * (0.7 + 0.5 * patch), r: rand() * Math.PI * 2, v: Math.floor(rand() * variants.length) });
     }
   };
-  scatter(6.2, 26, 11, 1);
-  scatter(26, 60, 2.2, 1.2);
-  scatter(60, 120, 0.3, 1.5);
+  if (setting === 'meadow') {
+    scatter(6.2, 26, 11, 1);
+    scatter(26, 60, 2.2, 1.2);
+    scatter(60, 120, 0.3, 1.5);
+  } else if (setting === 'clouds') {
+    scatter(6.2, 24, 11, 1);
+    scatter(24, 45, 2.5, 1.2);
+  }
   {
     const shortGeo = tuftGeometry(seeded(611), 14, false);
     const shortSpots: THREE.Matrix4[] = [];
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < (meadow ? 9000 : 0); i++) {
       const x = (rand() - 0.5) * 24;
       const z = (rand() - 0.5) * 24;
       if (!mown(x, z)) continue;
@@ -409,18 +431,19 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
       leafSpots.push({ m: new THREE.Matrix4().compose(world, q, new THREE.Vector3(sz * 0.62, sz, sz)), c: col });
     }
   };
-  for (const o of site.obstructions ?? []) {
+  for (const o of site_ ? (site.obstructions ?? []) : []) {
     if (o.kind === 'tree' && o.at) tree(o.at[0]!, -o.at[1]!, o.heightM, o.crownRadiusM ?? o.heightM * 0.4, 1000 + leafSpots.length, 6500, 0.42, 7, 0.02);
   }
   // beyond the site, a line of trees all round, so no camera sees an empty horizon
   const far = seeded(77);
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < (site_ ? 64 : 0); i++) {
     const a = (i / 64) * Math.PI * 2 + far() * 0.06;
     const r = 105 + far() * 45;
     const h = 9 + far() * 8;
     tree(r * Math.cos(a), r * Math.sin(a), h, h * (0.42 + 0.12 * far()), 3000 + i, 1600, 1.1, 5, 0);
   }
-  const leavesMesh = new THREE.InstancedMesh(leafGeo, leafMat, leafSpots.length);
+  const leavesMesh = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, leafSpots.length));
+  if (!leafSpots.length) leavesMesh.count = 0;
   leafSpots.forEach((l, i) => {
     leavesMesh.setMatrixAt(i, l.m);
     leavesMesh.setColorAt(i, l.c);
@@ -434,7 +457,7 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
   // ---- walls: low blocks with a coping along the top ----------------------------------------------------------------
   const stone = new THREE.MeshStandardMaterial({ color: 0xcdbfa6, roughness: 0.95 });
   const coping = new THREE.MeshStandardMaterial({ color: 0xa99a82, roughness: 0.9 });
-  for (const o of site.obstructions ?? []) {
+  for (const o of site_ ? (site.obstructions ?? []) : []) {
     if (o.kind !== 'wall' || !o.from || !o.to) continue;
     const a = new THREE.Vector3(o.from[0], 0, -o.from[1]!);
     const b = new THREE.Vector3(o.to[0], 0, -o.to[1]!);
@@ -454,11 +477,13 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
     }
   }
 
-  // ---- the sky: a pale wash, lightest at the horizon ----------------------------------------------------------------
+  // ---- the sky: a pale wash, lightest at the horizon; over the water a dusk, warm low and deeper above -----------
+  const skyTop = new THREE.Color(setting === 'water' ? 0x93a7c4 : 0xd5e0e3);
+  const skyLow = new THREE.Color(setting === 'water' ? 0xf4d6b8 : 0xf3f0e7);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: true,
-    uniforms: { uTop: { value: new THREE.Color(0xd5e0e3) }, uLow: { value: new THREE.Color(0xf3f0e7) } },
+    uniforms: { uTop: { value: skyTop.clone() }, uLow: { value: skyLow.clone() } },
     vertexShader: 'varying vec3 vDir;\nvoid main() {\n  vDir = normalize( position );\n  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );\n}',
     fragmentShader:
       'uniform vec3 uTop;\nuniform vec3 uLow;\nvarying vec3 vDir;\nvoid main() {\n  float h = clamp( vDir.y, 0.0, 1.0 );\n  gl_FragColor = vec4( mix( uLow, uTop, pow( h, 0.55 ) ), 1.0 );\n  #include <colorspace_fragment>\n}',
@@ -467,6 +492,138 @@ export function drawPlace(paper: Paper, described: { site?: Site; stations?: { p
   sky.name = 'place-sky';
   sky.frustumCulled = false;
   group.add(sky);
+
+  // ---- still water to the horizon, the Bower standing in it ---------------------------------------------------------
+  if (setting === 'water') {
+    const size = paper.renderer.getSize(new THREE.Vector2()).multiplyScalar(paper.renderer.getPixelRatio());
+    const shader = {
+      name: 'PlaceWater',
+      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTint: { value: new THREE.Color(0xc9c2bd) }, uTop: { value: skyTop.clone() }, uLow: { value: skyLow.clone() } },
+      vertexShader: [
+        'uniform mat4 textureMatrix;',
+        'varying vec4 vUv;',
+        'varying vec3 vWorld;',
+        '#include <common>',
+        '#include <logdepthbuf_pars_vertex>',
+        'void main() {',
+        '  vUv = textureMatrix * vec4( position, 1.0 );',
+        '  vWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );',
+        '  #include <logdepthbuf_vertex>',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 color;',
+        'uniform vec3 uTint;',
+        'uniform vec3 uTop;',
+        'uniform vec3 uLow;',
+        'uniform sampler2D tDiffuse;',
+        'varying vec4 vUv;',
+        'varying vec3 vWorld;',
+        '#include <logdepthbuf_pars_fragment>',
+        'void main() {',
+        '  #include <logdepthbuf_fragment>',
+        '  vec2 w = vWorld.xz;',
+        // fine ripples, finer and fainter with distance so the far water is glass
+        '  float dist = length( vWorld.xz - cameraPosition.xz );',
+        '  float far = smoothstep( 4.0, 24.0, dist );',
+        '  vec2 n = vec2( sin( w.x * 2.3 + w.y * 0.7 ) + 0.6 * sin( w.y * 5.1 - w.x * 1.3 ) + 0.3 * sin( w.x * 11.0 + w.y * 7.0 ),',
+        '                 cos( w.y * 1.9 + w.x * 0.9 ) + 0.5 * cos( w.x * 4.3 + w.y * 1.1 ) + 0.3 * cos( w.y * 9.0 - w.x * 6.0 ) );',
+        '  vec2 uv = vUv.xy / vUv.w + n * 0.0013 * ( 1.0 - far );',
+        '  float s = 0.0009;',
+        '  vec4 base = texture2D( tDiffuse, uv ) * 0.4;',
+        '  base += texture2D( tDiffuse, uv + vec2( s, 0.0 ) ) * 0.15 + texture2D( tDiffuse, uv - vec2( s, 0.0 ) ) * 0.15;',
+        '  base += texture2D( tDiffuse, uv + vec2( 0.0, s ) ) * 0.15 + texture2D( tDiffuse, uv - vec2( 0.0, s ) ) * 0.15;',
+        // the sky is left out of the mirror's picture (see onBeforeRender below), so where the picture is empty the
+        // water shows the sky along the reflected ray, drawn as the sky is
+        '  vec3 ray = reflect( normalize( vWorld - cameraPosition ), vec3( 0.0, 1.0, 0.0 ) );',
+        '  vec3 sky = mix( uLow, uTop, pow( clamp( ray.y, 0.0, 1.0 ), 0.55 ) );',
+        // the mirror's picture is linear and not yet tone-mapped (as the scene is on screen); the sky is drawn without
+        // tone mapping, as the sky itself is, so only the picture is mapped: otherwise the water's far edge shows
+        '  float a = clamp( base.a, 0.0, 1.0 );',
+        '  vec3 refl = base.rgb;',
+        '  #ifdef TONE_MAPPING',
+        '  refl = toneMapping( refl );',
+        '  #endif',
+        '  vec3 seen = refl + sky * ( 1.0 - a );',
+        // water reflects less looking down into it than across it
+        '  vec3 view = normalize( vWorld - cameraPosition );',
+        '  float fres = mix( 0.82, 1.0, exp( -abs( view.y ) * 25.0 ) );',
+        '  vec3 col = mix( seen * fres, uTint, 0.08 );',
+        // and the far water melts into the sky's horizon, so it has no edge: by how low the eye looks, not how far
+        '  col = mix( col, uLow, 1.0 - smoothstep( 0.002, 0.04, -view.y ) );',
+        '  gl_FragColor = vec4( col, 1.0 );',
+        '  #include <colorspace_fragment>',
+        '}',
+      ].join('\n'),
+    };
+    const water = new Reflector(new THREE.CircleGeometry(SKY_R, 96), { textureWidth: Math.round(size.x), textureHeight: Math.round(size.y), clipBias: 0.003, shader });
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = Math.max(...(described.stations ?? []).map((s) => s.position[2]!), 0) + 0.12;
+    water.name = 'place-water';
+    // the mirror draws the scene without the sky: the sky is drawn into the water by its shader, untouched by the tone
+    // mapping the mirrored timber and leaves need (drawn through it, the sky would come out greyed)
+    const mirror = water.onBeforeRender;
+    water.onBeforeRender = function (...args: Parameters<typeof mirror>) {
+      sky.visible = false;
+      mirror.apply(this, args);
+      sky.visible = true;
+    };
+    group.add(water);
+  }
+
+  // ---- a sea of cloud below the hill, and far peaks standing out of it ----------------------------------------------
+  if (setting === 'clouds') {
+    const cr = seeded(4242);
+    const puffs: THREE.Matrix4[] = [];
+    const cloudN = noise2(55);
+    for (let i = 0; i < 2600; i++) {
+      const r = Math.sqrt(40 * 40 + cr() * (225 * 225 - 40 * 40));
+      const a = cr() * Math.PI * 2;
+      const x = r * Math.cos(a);
+      const z = r * Math.sin(a);
+      const lift = cloudN(x, z, 40);
+      if (cr() > 0.3 + 0.7 * lift) continue;
+      const rad = 5 + 13 * cr() * (0.5 + lift);
+      puffs.push(new THREE.Matrix4().compose(new THREE.Vector3(x, -34 + 9 * lift + rad * 0.15, z), q.setFromEuler(e.set(0, cr() * 6, 0)), new THREE.Vector3(rad, rad * 0.55, rad)));
+    }
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xf6f4ee, emissive: 0x8d8f92 });
+    const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), cloudMat, puffs.length);
+    puffs.forEach((m, i) => clouds.setMatrixAt(i, m));
+    clouds.frustumCulled = false;
+    clouds.name = 'place-clouds';
+    group.add(clouds);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(SKY_R, 64), new THREE.MeshBasicMaterial({ color: 0xeeece6 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -33;
+    group.add(floor);
+    // far peaks, snow above a line, standing out of the cloud
+    const peakGeo = new THREE.ConeGeometry(1, 1, 24, 8);
+    const pp = peakGeo.getAttribute('position') as THREE.BufferAttribute;
+    const pc: number[] = [];
+    const rock = new THREE.Color(0x8d96a0);
+    const snow = new THREE.Color(0xf3f4f2);
+    for (let i = 0; i < pp.count; i++) {
+      const y = pp.getY(i) + 0.5;
+      pp.setX(i, pp.getX(i) * (1 + 0.06 * Math.sin(i * 2.7)));
+      pp.setZ(i, pp.getZ(i) * (1 + 0.06 * Math.cos(i * 1.9)));
+      const k = THREE.MathUtils.smoothstep(y, 0.55, 0.7);
+      pc.push(rock.r + (snow.r - rock.r) * k, rock.g + (snow.g - rock.g) * k, rock.b + (snow.b - rock.b) * k);
+    }
+    peakGeo.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3));
+    peakGeo.computeVertexNormals();
+    const peakMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 14) * Math.PI * 2 + cr() * 0.3;
+      const r = 185 + cr() * 35;
+      const h = 34 + cr() * 38;
+      const peak = new THREE.Mesh(peakGeo, peakMat);
+      peak.scale.set(h * (1.0 + 0.5 * cr()), h, h * (1.0 + 0.5 * cr()));
+      peak.position.set(r * Math.cos(a), -40 + h / 2, r * Math.sin(a));
+      peak.rotation.y = cr() * 6;
+      group.add(peak);
+    }
+  }
 
   // ---- shade far enough out that no camera sees where it stops ------------------------------------------------------
   const sun = paper.sun;
