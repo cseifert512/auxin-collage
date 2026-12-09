@@ -65,6 +65,23 @@ Opt-ins (a recipe without them renders as before):
   "band_check": true, "cover_beats": [...]    print pieces inside the band round the Bower, and the share
                                               of the frame where the ground still shows at those beats
   "encode": {"crf", "maxrate", "bufsize"}, "encode_x3": {...}   delivery bitrates (default: crf 12 master)
+  "beats_file": "beats/<song>.json"           the song's beats from this file instead of music/beats.json
+  "poster_beat", "peak_beat"                  where poster.jpg and the full-size peak frames come from
+                                              (defaults 24.5 and 21; a shorter reel must set them)
+  clips: "src": "video/robot/<file>.mp4"      this clip cut from its own file (any size: scaled to 1080 high
+        first, so a 1280 x 720 file is 1920 x 1080 before the window is cut); --cut needs no source then.
+        "width": 1920 keeps the whole of a 16:9 file, for a landscape torn piece
+  {"beat": 1, "ground": "paper"}              a paper ground (compose.paper_ground, "paper" RGB colour)
+  "bower": {..., "film": {"frames": "out/growth/<film>", "frames_close": "out/growth/<film>-2x",
+                          "timeline": [[beat, film frame], ...], "outline": {"margin": 6}}}
+        the Bower is the film's frame 0000 (bare timber) instead of a building's cut, its members that
+        frame's own shape; {"beat": 9, "bower": "film"} then plays the film there on the timeline (frame 0
+        before the first pin, the last after), in the wide view with a paper margin round its whole shape
+        recomputed each frame; {"beat": 11, "view": [cx, cy, w]} a crop of the film (shares of its frame)
+        filling the reel's width, "wide" back to the whole Bower; hard cuts, the film keeps playing
+  "contact_half": true                        contact.jpg as well: a tile per half beat
+  "caption_lines": [...], "credits": {...}    credits.json and caption-credits.txt (the lines, then the
+                                              recipe's credits lines)
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -148,7 +165,7 @@ class Walk:
         self.fw, self.fh = r.get("frame", [1080, 1920])
         self.fps = r.get("fps", 30)
         self.seed = r.get("seed", 7)
-        bt = load(os.path.join(HERE, "music", "beats.json"))[os.path.basename(r["song"])]["beats"]
+        bt = load(os.path.join(HERE, r.get("beats_file", os.path.join("music", "beats.json"))))[os.path.basename(r["song"])]["beats"]
         self.allbeats = bt
         self.k0 = r["song_start_beat"]
         self.nbeats = r["beats"]
@@ -158,6 +175,7 @@ class Walk:
         self.events = sorted(r["events"], key=lambda e: e["beat"])
         self.setup_clips()
         self.setup_bower()
+        self.setup_film()
         self.setup_pieces()
         self.setup_cards()
         self.cover = None
@@ -244,6 +262,13 @@ class Walk:
                               borderMode=cv2.BORDER_REFLECT).astype(np.float32)
 
     def ground(self, cid, f):
+        if cid == "paper":                                   # opt-in: a paper ground
+            if not hasattr(self, "paper"):
+                if HERE not in sys.path:
+                    sys.path.insert(0, HERE)
+                from compose import paper_ground
+                self.paper = paper_ground(self.fh, self.fw, np.array(self.r.get("paper", [236, 233, 226]), np.float32), self.seed)
+            return self.paper.copy()
         c = self.clips[cid]
         if c["w"] == 608:
             g = cv2.resize(self.src(cid, f), (self.fw, self.fh), interpolation=cv2.INTER_LANCZOS4)
@@ -255,8 +280,12 @@ class Walk:
         b = self.r["bower"]
         name = b.get("building", "bldg-patches")
         self.bname = name
-        cut = cv2.imread(os.path.join(HERE, "out", name + "-cut.png"), cv2.IMREAD_UNCHANGED)
-        ren = cv2.imread(os.path.join(HERE, "out", name + ".png"), cv2.IMREAD_UNCHANGED)
+        if b.get("film"):                                    # opt-in: the film's bare frame is the Bower
+            cut = cv2.imread(os.path.join(HERE, b["film"]["frames"], "frames", "0000.png"), cv2.IMREAD_UNCHANGED)
+            ren = cut
+        else:
+            cut = cv2.imread(os.path.join(HERE, "out", name + "-cut.png"), cv2.IMREAD_UNCHANGED)
+            ren = cv2.imread(os.path.join(HERE, "out", name + ".png"), cv2.IMREAD_UNCHANGED)
         ys, xs = np.nonzero(cut[..., 3] > 8)
         x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
         pad = 6
@@ -269,6 +298,9 @@ class Walk:
         hero = cv2.resize(cut, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32)
         self.members = np.clip(cv2.resize(ren[y0:y1, x0:x1, 3].astype(np.float32) / 255, (w, h), interpolation=cv2.INTER_AREA), 0, 1)
         self.bx, self.by = int(round(cx * self.fw - w / 2)), int(round(cy * self.fh - h / 2))
+        # render px -> frame px, as cv2.resize placed the hero (for the film, on the render's pixel grid)
+        kx, ky = w / cut.shape[1], h / cut.shape[0]
+        self.render_to_frame = np.array([[kx, 0, self.bx + (0.5 - x0) * kx - 0.5], [0, ky, self.by + (0.5 - y0) * ky - 0.5]])
         self.hero_rgb, self.hero_a = hero[..., :3], hero[..., 3] / 255
         m = b.get("margin", 0)                               # opt-in: more paper round the cut, frame px
         if m:
@@ -325,6 +357,83 @@ class Walk:
             white = white * a
             rgb = rgb * (1 - white[..., None]) + PAPER * white[..., None]
         self.over(canvas, rgb, a, x0, y0, shadow=self.bower_shadow)
+
+    # -- opt-in: the Bower as a film (frames on the render's pixel grid, frame 0000 the bare timber)
+    def setup_film(self):
+        fl = self.r["bower"].get("film") if isinstance(self.r.get("bower"), dict) else None
+        self.film = None
+        if not fl:
+            return
+        def fset(rel):
+            d = os.path.join(HERE, rel)
+            meta = load(os.path.join(d, "meta.json"))
+            n = int(meta["frame_count"] if "frame_count" in meta else meta["frames"])
+            files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
+            missing = [p for p in files if not os.path.exists(p)]
+            if missing:
+                raise SystemExit("film %s: %d of %d frames missing" % (rel, len(missing), n))
+            h, w = cv2.imread(files[0], cv2.IMREAD_UNCHANGED).shape[:2]
+            return {"files": files, "n": n, "scale": float(meta.get("scale", 1)), "size": (w, h), "dir": rel, "meta": meta}
+        wide = fset(fl["frames"])
+        close = fset(fl["frames_close"]) if fl.get("frames_close") else wide
+        if close["n"] != wide["n"]:
+            raise SystemExit("film: the close set has %d frames, the wide %d" % (close["n"], wide["n"]))
+        pins = fl.get("timeline", [[1, 0], [self.nbeats, wide["n"] - 1]])
+        self.film = {"wide": wide, "close": close, "n": wide["n"], "pins": pins, "outline": fl.get("outline")}
+
+    def film_index(self, f):
+        F = self.film
+        fx = [self.frame_of(b) for b, _ in F["pins"]]
+        return int(np.clip(round(float(np.interp(f, fx, [v for _, v in F["pins"]]))), 0, F["n"] - 1))
+
+    def lay_film(self, canvas, f, view):
+        """The film frame for reel frame f, over the canvas: in the hero's place (wide), or as a crop filling
+        the reel's width (view). Premultiplied, so no fringe; the wide view gets a paper margin and shadow."""
+        F = self.film
+        idx = self.film_index(f)
+        if view is None:
+            s = F["wide"]
+            A = self.render_to_frame.copy()
+            A[:, :2] /= s["scale"]
+        else:
+            s = F["close"]
+            Wf, Hf = s["size"]
+            cx, cy, w = view
+            q = self.fw / (w * Wf)
+            A = np.array([[q, 0, self.fw / 2 - q * cx * Wf], [0, q, self.fh / 2 - q * cy * Hf]])
+        im = cv2.imread(s["files"][idx], cv2.IMREAD_UNCHANGED)
+        # only the part that lands on the frame, with a margin for the filter
+        q = A[0, 0]
+        X0 = max(0, int(np.floor(-A[0, 2] / q)) - 4); Y0 = max(0, int(np.floor(-A[1, 2] / q)) - 4)
+        X1 = min(im.shape[1], int(np.ceil((self.fw - A[0, 2]) / q)) + 4); Y1 = min(im.shape[0], int(np.ceil((self.fh - A[1, 2]) / q)) + 4)
+        im = im[Y0:Y1, X0:X1].astype(np.float32)
+        A = A.copy(); A[:, 2] += A[:, :2] @ np.array([X0, Y0])
+        a = im[..., 3:4] / 255
+        pm = np.dstack([im[..., :3] * a, a])
+        if q < 0.8:                                          # reduce first, so nothing aliases
+            sm = cv2.resize(pm, None, fx=q * 1.25, fy=q * 1.25, interpolation=cv2.INTER_AREA)
+            rx, ry = sm.shape[1] / pm.shape[1], sm.shape[0] / pm.shape[0]
+            A = A @ np.diag([1 / rx, 1 / ry, 1]); pm = sm
+        flag = cv2.INTER_CUBIC if A[0, 0] > 1 else cv2.INTER_LINEAR
+        pm = cv2.warpAffine(pm, A, (self.fw, self.fh), flags=flag, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+        alpha = np.clip(pm[..., 3], 0, 1)
+        o = F.get("outline")
+        if view is None and o:                               # a paper margin round the whole shape, as the cut-outs have
+            m = o.get("margin", 6)
+            if not hasattr(self, "_film_noise"):
+                self._film_noise = noise((self.fh, self.fw), 4, self.seed * 77)
+            sh = cv2.morphologyEx(alpha, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+            d = cv2.distanceTransform((sh < o.get("threshold", 0.3)).astype(np.uint8), cv2.DIST_L2, 5)
+            paper = cv2.GaussianBlur(np.clip(m * (1 + 0.6 * self._film_noise) - d + 0.5, 0, 1), (0, 0), o.get("soft", 0.8))
+            dx, dy, blur, st = self.bower_shadow
+            shd = cv2.warpAffine(cv2.GaussianBlur(paper, (0, 0), blur) * st, np.float32([[1, 0, dx], [0, 1, dy]]), (self.fw, self.fh))
+            canvas[:] = canvas * (1 - shd[..., None]) + SHADOW * shd[..., None]
+            canvas[:] = canvas * (1 - paper[..., None]) + PAPER * paper[..., None]
+            if self.cover is not None:
+                self.cover = np.maximum(self.cover, paper)
+        canvas[:] = canvas * (1 - alpha[..., None]) + np.clip(pm[..., :3], 0, 255)
+        if self.cover is not None:
+            self.cover = np.maximum(self.cover, alpha)
 
     # -- compositing
     def over(self, canvas, rgb, a, x, y, shadow=None):
@@ -539,7 +648,7 @@ class Walk:
                     raise SystemExit("event at beat %g: no piece or card %r" % (e["beat"], e[k]))
         self.states = []
         for i in range(self.N):
-            ground, bower, off_parts = None, None, set()
+            ground, bower, off_parts, view = None, None, set(), None
             stack, landed_at = [], {}
             prev_ground, last_f = None, None
             for e, f in evf:
@@ -555,6 +664,8 @@ class Walk:
                     off_parts = set()
                 if "bower_off" in e:
                     off_parts |= set(e["bower_off"])
+                if "view" in e:                              # opt-in: the film whole, or a crop of it
+                    view = None if e["view"] in (None, "wide") else tuple(e["view"])
                 for k, mode in (("pull", "reg"), ("place", "placed"), ("land", "placed")):
                     if k in e:
                         stack = [s for s in stack if s[0] != e[k]] + [(e[k], mode)]
@@ -574,7 +685,7 @@ class Walk:
                 items.append((pid, mode, pose))
             if bower is not None and len(off_parts) == 3:
                 bower = None
-            self.states.append((ground, bower, tuple(sorted(off_parts)), tuple(items)))
+            self.states.append((ground, bower, tuple(sorted(off_parts)), tuple(items), view))
         # flash check: hard changes of the whole ground within any second
         cuts = [f for f in range(1, self.N) if self.states[f][0] != self.states[f - 1][0]]
         if self.states[0][0] != self.states[-1][0]:
@@ -629,9 +740,11 @@ class Walk:
         return out
 
     def draw(self, f):
-        ground, bower, off, items = self.states[f]
+        ground, bower, off, items, view = self.states[f]
         canvas = self.ground(ground, f)
-        if bower is not None:
+        if bower == "film":
+            self.lay_film(canvas, f, view)
+        elif bower is not None:
             self.draw_bower(canvas, bower, set(off), f)
         cards = []
         for pid, mode, pose in items:
@@ -650,6 +763,21 @@ class Walk:
 
 # ---------------------------------------------------------------- jobs
 
+def write_credits(G, out):
+    """Opt-in: credits.json and caption-credits.txt for a reel (its song, clips, and the Bower's film)."""
+    clips = {}
+    for cid in G.r["clips"]:
+        c = G.clip_spec(cid)
+        clips[cid] = {"file": c.get("src", G.r.get("source")), "in": c["in"], "out": c["out"]}
+    cr = {"film": G.name, "song": G.r["song"], "song_start_beat": G.k0, "beats": G.nbeats,
+          "beats_file": G.r.get("beats_file", "music/beats.json"), "clips": clips}
+    if G.film:
+        cr["bower_film"] = {"frames": G.film["wide"]["dir"], "snapshot": G.film["wide"]["meta"].get("snapshot")}
+    cr.update(G.r.get("credits", {}))
+    json.dump(cr, open(os.path.join(out, "credits.json"), "w", encoding="utf8"), indent=2)
+    lines = list(G.r.get("caption_lines", [])) + list(G.r.get("credits", {}).get("lines", []))
+    open(os.path.join(out, "caption-credits.txt"), "w", encoding="utf8").write("\n".join(lines) + "\n")
+
 def cut_clips(R, source):
     vdir = os.path.join(HERE, R.get("video_dir", "video"))
     os.makedirs(vdir, exist_ok=True)
@@ -657,12 +785,20 @@ def cut_clips(R, source):
         if "same_as" in c:
             continue
         w = int(c.get("width", 608))
-        x0 = int(round(c.get("cx", 0.5) * 1920 - w / 2)) // 2 * 2
-        x0 = max(0, min(1920 - w, x0))
+        src, pre, sw = source, "", 1920
+        if "src" in c:                                       # opt-in: the clip's own file, any size, scaled to 1080 high
+            src = os.path.join(HERE, c["src"])
+            cap = cv2.VideoCapture(src)
+            iw, ih = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+            cap.release()
+            sw = int(round(iw * SRC_H / ih / 2)) * 2
+            pre = "scale=%d:%d:flags=lanczos," % (sw, SRC_H)
+        x0 = int(round(c.get("cx", 0.5) * sw - w / 2)) // 2 * 2
+        x0 = max(0, min(sw - w, x0))
         dst = os.path.join(vdir, cid + ".mp4")
         dur = c["out"] - c["in"]
-        subprocess.run([FF, "-y", "-v", "error", "-ss", "%.3f" % c["in"], "-i", source, "-t", "%.3f" % dur, "-map", "0:v:0", "-an",
-                        "-vf", "crop=%d:%d:%d:0" % (w, SRC_H, x0), "-r", "30", "-c:v", "libx264", "-crf", "8", "-preset", "medium",
+        subprocess.run([FF, "-y", "-v", "error", "-ss", "%.3f" % c["in"], "-i", src, "-t", "%.3f" % dur, "-map", "0:v:0", "-an",
+                        "-vf", pre + "crop=%d:%d:%d:0" % (w, SRC_H, x0), "-r", "30", "-c:v", "libx264", "-crf", "8", "-preset", "medium",
                         "-g", "15", "-pix_fmt", "yuvj420p", "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709",
                         "-color_trc", "bt709", dst], check=True)
         print("cut %-8s %7.2f-%7.2f s, window x %d-%d -> %s" % (cid, c["in"], c["out"], x0, x0 + w, os.path.relpath(dst, HERE)))
@@ -732,11 +868,15 @@ def main(path, mode):
     covered = {}
     cover_f = set(G.frame_of(b) for b in G.r.get("cover_beats", []))
     beat_f = {G.frame_of(b): b for b in range(1, G.nbeats + 1)}
-    peak = set(range(G.frame_of(21), G.frame_of(22)))
+    pb = G.r.get("peak_beat", 21)
+    peak = set(range(G.frame_of(pb), G.frame_of(pb + 1))) if pb + 1 <= G.nbeats else set()
     join = set(range(G.N - 6, G.N)) | set(range(6))
     poster_f = G.frame_of(G.r.get("poster_beat", 24.5))
-    thumbs, joins = {}, {}
+    half_f = {G.frame_of(b / 2): b / 2 for b in range(2, 2 * G.nbeats + 1)} if G.r.get("contact_half") else {}
+    thumbs, joins, halves = {}, {}, {}
     def keep(f, img):
+        if f in half_f:
+            halves[half_f[f]] = img
         if f in beat_f:
             thumbs[beat_f[f]] = img
             cv2.imwrite(os.path.join(fdir, "b%04.1f.jpg" % beat_f[f]), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
@@ -749,13 +889,16 @@ def main(path, mode):
     def sheets():
         tb = [label_tile(thumbs[b], "beat %d" % b, 270) for b in sorted(thumbs)]
         cv2.imwrite(os.path.join(out, "contact-beats.jpg"), contact(tb, 8), [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if halves:
+            th = [label_tile(halves[b], "%g" % b, 220) for b in sorted(halves)]
+            cv2.imwrite(os.path.join(out, "contact.jpg"), contact(th, 8), [cv2.IMWRITE_JPEG_QUALITY, 88])
         if joins:
             order = [f for f in range(G.N - 6, G.N)] + list(range(6))
             tj = [label_tile(joins[f], "frame %d" % f, 300) for f in order if f in joins]
             cv2.imwrite(os.path.join(out, "contact-join.jpg"), contact(tj, 6), [cv2.IMWRITE_JPEG_QUALITY, 90])
     try:
         if mode == "keys":
-            for f in sorted(set(beat_f) | join | {poster_f} | set(range(G.frame_of(21), G.frame_of(21) + 3))):
+            for f in sorted(set(beat_f) | join | {poster_f} | set(half_f) | set(sorted(peak)[:3])):
                 G.cover = np.zeros((G.fh, G.fw), np.float32) if f in cover_f else None
                 keep(f, G.draw(f))
                 if G.cover is not None:
@@ -813,6 +956,8 @@ def main(path, mode):
                     os.remove(p)
         print("sound: song beats %d-%d, %.4f s (beats span %.4f s); the tail crossfades 12 ms into the song just before beat %d" % (
             G.k0, G.k0 + G.nbeats, dur, beats_dur, G.k0))
+        if G.r.get("caption_lines") or G.r.get("credits"):
+            write_credits(G, out)
     finally:
         G.close()
         print("time %.0f s" % (time.time() - t_start))
@@ -821,6 +966,7 @@ def main(path, mode):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if "--cut" in a:
-        cut_clips(load(a[0]), a[a.index("--cut") + 1])
+        i = a.index("--cut")
+        cut_clips(load(a[0]), a[i + 1] if len(a) > i + 1 else None)
     else:
         main(a[0], "look" if "--look" in a else "keys" if "--keys" in a else "film")
