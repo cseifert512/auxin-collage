@@ -403,7 +403,9 @@ def plan_year(objs, habits):
         evergreen = habit == "evergreen" or (habit == "" and p_fall < 0.5)
         h = np.modf(rnd * 7919.0)[0]          # a second random from the first
         h3 = np.modf(rnd * 104729.0)[0]
-        falls = now & (b > D0 - YEAR) & (len(samp) > 0) & (~evergreen | (h < p_fall))
+        falls = now & (b > D0 - YEAR) & (len(samp) > 0)
+        if evergreen:  # only the share that went last year (an evergreen's own turnover)
+            falls &= h < p_fall
         T0 = np.full(n, NEVER)
         T1 = np.full(n, NEVER + 1)
         F2 = np.full(n, NEVER)
