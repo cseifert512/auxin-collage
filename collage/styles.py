@@ -715,7 +715,10 @@ def coating(H, W, seed=7, inset=0.035):
     return smooth(d + rag, -2 * k, 2 * k)
 
 
-def style_cyanotype(fr, sheet=True):
+CUT_MARGIN = 40          # a cut-out cyanotype's coated margin, px at 2400 (styles.py ... --margin=)
+
+
+def style_cyanotype(fr, sheet=True, margin_px=None):
     H, W, k = fr.H, fr.W, scale_of(fr)
     A = fr.alpha
     # what stops the light: timber all of it, leaves and petals most of it, thinner where the light comes through
@@ -756,8 +759,9 @@ def style_cyanotype(fr, sheet=True):
     coat = coating(H, W)
     if not sheet:
         # a cut-out: the coated paper torn round the object, a brushed margin wide
-        margin = obj_mask(fr, int(40 * k))
-        rag = 14 * k * field(H, W, 60 * k, 77) + 6 * k * field(H, W, 8 * k, 78)
+        mw = CUT_MARGIN if margin_px is None else margin_px
+        margin = obj_mask(fr, max(1, int(mw * k)))
+        rag = (14 * mw / 40) * k * field(H, W, 60 * k, 77) + 6 * k * field(H, W, 8 * k, 78)
         dist = cv2.distanceTransform((margin < 0.5).astype(np.uint8), cv2.DIST_L2, 5)
         coat = smooth(-dist + rag + 4 * k, -1.5 * k, 1.5 * k) * margin + smooth(-dist + rag, -1.5 * k, 1.5 * k) * (1 - margin)
         coat = np.maximum(coat, margin)
@@ -1359,6 +1363,9 @@ def main(argv):
         print(__doc__)
         return
     opts = {a[2:].split('=')[0]: (a.split('=', 1)[1] if '=' in a else True) for a in argv if a.startswith('--')}
+    if 'margin' in opts:
+        global CUT_MARGIN
+        CUT_MARGIN = float(opts['margin'])
     pos = [a for a in argv if not a.startswith('--')]
     if pos[0] == 'sheet':
         print(make_sheet())
@@ -1375,7 +1382,7 @@ def main(argv):
     frames = None if opts.get('all') else ([int(x) for x in opts['frames'].split(',')] if 'frames' in opts else KEY_FRAMES)
     for s in (STYLES if style == 'all' else style.split(',')):
         run_style(passes, s, frames, opts.get('out') if style != 'all' and ',' not in style else None,
-                  sheet=None if 'sheet' not in opts else True, partial_meta='partial-meta' in opts)
+                  sheet=False if 'cut' in opts else (None if 'sheet' not in opts else True), partial_meta='partial-meta' in opts)
 
 
 if __name__ == '__main__':
