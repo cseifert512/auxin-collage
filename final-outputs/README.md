@@ -5,6 +5,8 @@ Each folder is one version. Tap a version to download and play it (GitHub will n
 
 Newest at the bottom. If you only watch three: 07, 04 and 01.
 
+All fifteen, each as the single pass you would post (1080 by 1920, 30 frames a second, song baked in), are together in one folder: [for-socials](for-socials/). The `-x3` files in the numbered folders are only for watching the loop go round.
+
 | | Version | Length | What it is |
 |---|---|---|---|
 | <img src="01-the-garden/poster.jpg" width="120"> | [01 the garden](01-the-garden/the-garden.mp4?raw=true) · [x3](01-the-garden/the-garden-x3.mp4?raw=true) | 8 s | The loop: Bower locked mid-frame, a new close-up photograph behind it on every beat, plants landing on the half beats, then stripped back to the name. |
