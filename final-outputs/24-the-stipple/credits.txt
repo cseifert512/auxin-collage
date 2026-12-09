@@ -1,0 +1,2 @@
+Stipple collage of drawings rendered from Bower's own building models and Bower's visualisations.
+Visualisations: Bower
