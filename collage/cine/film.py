@@ -419,8 +419,12 @@ def main():
     a, b = (int(x) for x in ARGS.get("frames", f"1-{NFR}").split("-"))
     if ARGS.get("still"):
         a = b = int(ARGS["still"])
+    frames = range(a, b + 1)
+    if ARGS.get("list"):  # out of order, e.g. a preview of each section; later chunks skip these
+        frames = [int(x) for x in ARGS["list"].split(",")]
+        a, b = frames[0], frames[-1]
     t0 = time.time()
-    done = render_frames(range(a, b + 1), int(ARGS.get("samples", 16)), ARGS.get("res", "720x1280"))
+    done = render_frames(frames, int(ARGS.get("samples", 16)), ARGS.get("res", "720x1280"))
     with (S.OUT / "timings.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"film": "the-build", "frames": f"{a}-{b}", "rendered": len(done), "seconds": round(time.time() - t0, 1),
                              "per_frame": done, "samples": ARGS.get("samples", 16), "res": ARGS.get("res", "720x1280")}) + "\n")

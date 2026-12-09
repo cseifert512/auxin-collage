@@ -1516,7 +1516,7 @@ def build_setting(name, day):
 
 
 SETTING_CAMS = {
-    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 2.3)), lens=40, fstop=8.0),
+    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 2.0)), lens=40, fstop=8.0),
     "hill": dict(eye=Vector((8.0, -23.0, 1.45)), at=Vector((0.0, 0.0, 2.2)), lens=35, fstop=5.6),
     "dunes": dict(eye=Vector((-14.0, -30.0, 2.2)), at=Vector((0.0, 0.0, 2.8)), lens=40, fstop=8.0),
     "field": dict(eye=Vector((6.0, -22.0, 1.25)), at=Vector((0.0, 0.0, 3.0)), lens=35, fstop=2.8, focus=21.0),
