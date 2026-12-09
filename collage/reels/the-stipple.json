@@ -1,0 +1,59 @@
+{
+  "view": "garden",
+  "song": "music/The Difference - Flume, Toro y Moi.mp3",
+  "beats_file": "beats/the-difference-flume.json",
+  "song_start_beat": 160,
+  "beats": 16,
+  "loop_audio": true,
+  "encode": {"crf": 21, "maxrate": "13M", "bufsize": "26M"},
+  "encode_x3": {"crf": 23, "maxrate": "8.5M", "bufsize": "17M"},
+  "poster_beat": 14,
+  "strip": {"beat": 4, "frames": 16},
+  "stipple_from": 0.3,
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "bower": {"building": "bldg-patches", "bower_width": 0.90, "centre": [0.48, 0.50]},
+  "figures": {
+    "m000": {"plate": {"passes": "out/passes/meadow", "frame": 0},   "width": 0.94, "centre": [0.49, 0.47], "margin": 0},
+    "m051": {"plate": {"passes": "out/passes/meadow", "frame": 51},  "width": 0.94, "centre": [0.49, 0.47], "margin": 0},
+    "m096": {"plate": {"passes": "out/passes/meadow", "frame": 96},  "width": 0.94, "centre": [0.49, 0.47], "margin": 0},
+    "m150": {"plate": {"passes": "out/passes/meadow", "frame": 150}, "width": 0.94, "centre": [0.49, 0.47], "margin": 0}
+  },
+  "grounds": {
+    "new":      {"photo": "bower-site/works/new-bower.jpg",     "crop": [0.12, 0.0, 0.88, 0.56], "fit": "width", "at": [0.5, 0.20]},
+    "growing":  {"photo": "bower-site/works/growing-bower.jpg", "crop": [0.12, 0.0, 0.88, 0.56], "fit": "width", "at": [0.5, 0.50]},
+    "mature":   {"photo": "bower-site/works/mature-bower.jpg",  "crop": [0.12, 0.0, 0.88, 0.56], "fit": "width", "at": [0.5, 0.80]},
+    "walk":     {"photo": "bower-site/works/attractions-wisteria-walk.jpg"},
+    "retreat":  {"photo": "bower-site/works/estates-autumn-retreat.jpg"},
+    "walled":   {"photo": "bower-site/works/close-walled-garden.jpg"},
+    "pond":     {"photo": "bower-site/works/close-pondside.jpg"},
+    "wisteria": {"photo": "bower-site/works/wisteria-walk.jpg"},
+    "oculus":   {"photo": "bower-site/works/grape-oculus.jpg"},
+    "white":    {"photo": "bower-site/works/hospitality-white-wisteria.jpg"},
+    "banquet":  {"photo": "bower-site/works/events-wisteria-banquet.jpg"}
+  },
+  "cards": [
+    {"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.49, 0.80], "width": 0.56, "margin": 0, "fill": "ink"}
+  ],
+  "events": [
+    {"beat": 1,    "bower": "none"},
+    {"beat": 1,    "ground": "new",      "stipple": 0.5},
+    {"beat": 2,    "ground": "growing",  "stipple": 0.5, "stack": true},
+    {"beat": 3,    "ground": "mature",   "stipple": 0.5, "stack": true},
+    {"beat": 4,    "ground": "walk",     "stipple": 0.5},
+    {"beat": 5,    "ground": "retreat",  "stipple": 0.5},
+    {"beat": 6,    "ground": "walled",   "stipple": 0.4},
+    {"beat": 6.5,  "ground": "pond",     "stipple": 0.4},
+    {"beat": 7,    "ground": "wisteria", "stipple": 0.5},
+    {"beat": 8,    "ground": "oculus",   "stipple": 0.5},
+    {"beat": 9,    "ground": "white",    "stipple": 0.5},
+    {"beat": 10,   "ground": "banquet",  "stipple": 0.4},
+    {"beat": 10.5, "thin": 0.5},
+    {"beat": 11,   "figure": "m000", "bower": "hero", "stipple": 1.0},
+    {"beat": 12,   "figure": "m051", "bower": "hero", "stipple": 0},
+    {"beat": 12.5, "figure": "m096", "bower": "hero", "stipple": 0},
+    {"beat": 13,   "figure": "m150", "bower": "hero", "stipple": 0},
+    {"beat": 13.5, "land": "bower", "stipple": 0.5},
+    {"beat": 16,   "thin": 1.0}
+  ]
+}

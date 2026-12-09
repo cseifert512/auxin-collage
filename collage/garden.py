@@ -94,6 +94,73 @@ Opt-in, for a reel that changes softly (none of these is in the-garden or the-ga
   "beats_file": "beats/walden-palladian.json"
                                         # the song's beats from this file (same layout as music/beats.json:
                                         # {"<song file name>": {"beats": [...], ...}}) instead of music/beats.json
+                                        # (with loop_audio or song_cut the song needs only one pass of beats)
+
+Opt-in, pictures from anywhere under photos/ (the-stipple, the-street):
+  "grounds": {"new": {"photo": "bower-site/works/new-bower.jpg", "crop": [0.12, 0, 0.88, 0.56]}}
+      # photo: as before a part of a file name at the top of photos/commons/ (when several match: the one with the
+      # name as written, case kept, then the photographs only); when nothing matches there, or it names a path, any
+      # jpg, png or webp under photos/ (commons sub-folders, bower-site/works/, ...) whose path ends with it or
+      # whose file name contains it. focus: if left out, a library.json entry's focus for a picture found that way
+      # ("focus": "library" asks for it on any picture). crop: [x0, y0, x1, y1] shares of the picture used, e.g. to
+      # keep out the glowing feet of four of Bower's visualisations
+  "grounds": {"g": {..., "fit": "width", "width": 1.0, "at": [0.5, 0.2]}}
+      # a print on the paper instead of full-bleed: the picture at that share of the frame width, its middle at at;
+      # paper round it (in stipple its dots grow from its own bottom edge)
+  "pieces": [{"id": "scrap", "photo": "...", "crop": [x0, y0, x1, y1], "at": [0.3, 0.6], "width": 0.3, "turn": 4,
+              "tear": 7, "fringe": 4, "layer": "front"}]
+      # a torn piece of any picture (torn edge wandering tear frame px, with the white core of torn paper fringe
+      # px wide); lands and clears by its id like a plant
+  Credits: the caption's header is "Collage of real photographs; nothing generated." only while every picture is a
+  photograph (and the Bower is the clad cut-out or its film); otherwise it says what is in it, from each picture's
+  sidecar (kind, or the first word of its credit: "Plate: ...", "Print: ..."): photographs, printed plates, prints,
+  renders of Bower's building models, and for any picture marked generated: true "Bower's visualisations", without
+  the "nothing AI-generated" claim, and a line "Visualisations: Bower".
+
+Opt-in, other figures in the six-bay Bower's place, one at a time (the-street):
+  "figures": {"clt": {"image": "out/buildings/clt-block/clt-block-portrait.png",
+                      "bare": "out/buildings/clt-block/clt-block-portrait-bare.png",
+                      "width": 0.96, "centre": [0.5, 0.5], "margin": 6}}
+      # any RGBA cut-out; bare an optional twin of the same size; width a share of the frame width taken by its inked
+      # box (or "height", a share of the frame height); centre where that box's middle goes. Cut from paper with a
+      # margin (frame px; 0 for none), small gaps closed ("close", frame px, 3) and holes filled ("holes": "fill" or
+      # "keep"), so windows and lattices are backed by paper; each variant cut round its own shape ("paper_shape":
+      # "union" for one paper for both)
+  "figures": {"m150": {"plate": {"passes": "out/passes/meadow", "frame": 150, "bare": 0}, "width": 0.94, ...}}
+      # in place of image: styles.stipple_source of a frame of the studio's passes (timber as graphite line work on
+      # white, plants in their own colour), the plate the website's stipple field is tuned for; for a figure in dots
+  "figure": {...}                       # one figure for the whole reel, id "figure", in place of the Bower from the start
+  {"beat": 1, "figure": "clt", "bower": "bare"}
+      # figure: which figure stands from this beat ("bower" for the six-bay Bower again); then "bower" means, for it:
+      # "hero" or "planted" (as it is), "bare" (its bare twin), "relay" (its shape filled with the ground showing just
+      # before this beat, of the variant showing), a ground key (filled with that ground), "none" (no figure)
+  {"beat": 5, "bower": "planted", "mix": 0.5}       # bare to planted, eased over half a beat
+  {"beat": 1, "bower": "none"}          # also for the six-bay Bower: no figure at all
+
+Opt-in, stipple (the-stipple): the website's stipple field (styles.py) drawn frame by frame, its dots made once per
+picture. Everything in dots lies on the paper and keeps its slow wobble while it stays.
+  {"beat": 1, "ground": "new", "stipple": 0.5}      # the ground arrives as dots growing up from the bottom edge
+                                                    # over that many beats (0: all at once), and stays in dots
+  {"beat": 2, "ground": "growing", "stipple": 0.5, "stack": true}   # the stippled grounds before it stay
+  {"beat": 11, "figure": "bower6", "bower": "hero", "stipple": 1}   # the figure (any state) arrives in dots
+  {"beat": 13, "land": "bower", "stipple": 0.5}     # a card (the wordmark) arrives in dots
+  {"beat": 15.5, "thin": 1.5, "what": ["ground", "figure", "cards"]}
+      # what is in dots thins away from the top down over that many beats (progress run backwards), then is gone
+      # (what: default all three)
+  "stipple": {"ground": {"paintBoost": 1.5}, "figure": {...}, "card": {...}}
+      # options for styles.stipple_dots by kind (a ground's own "stipple": {...} wins); grounds default to
+      # paintBoost 1.5 and paintDepth 0.95, as styles.py's photograph test, figures and cards to the website's tuning
+  "strip": {"beat": 4, "frames": 16}   # contact-arrival.jpg: those frames from that beat, one by one
+  "stipple_time": 0.0                   # seconds added to the wobble's clock
+  "stipple_from": 0.3                   # an arrival starts that far grown (the website starts at 0), so the frame on
+                                        # the beat already shows the new picture's lower part; "from" on an event wins
+  "encode": {"crf": 21, "maxrate": "13M", "bufsize": "26M"}, "encode_x3": {"crf": 23, "maxrate": "8.5M", "bufsize": "17M"}
+      # opt-in delivery bitrates, as moving.py's (the-making's figures); encode_x3 needs loop_audio or song_cut
+      # (the x3 film is then re-encoded rather than copied). Without them: crf 14, as before
+
+Opt-in, a film from a style folder: "film": {"frames": "out/styles/pen", ...} works as any film once the folder has
+its meta.json; while a style is still being made (frames/ but no meta.json yet) the frames made so far are used, each
+missing frame shown as the nearest made, with a note.
 """
 import json, os, subprocess, sys, time, zlib
 import numpy as np, cv2
@@ -113,6 +180,125 @@ def photo_file(part):
         raise SystemExit("ground photo %r: %d files match in photos/commons/" % (part, len(hits)))
     return os.path.join(COMMONS, hits[0])
 
+# -- any picture under photos/ (opt-in: used only where photo_file finds nothing at the top of photos/commons/)
+PHOTOS = os.path.join(HERE, "photos")
+PICTURE_EXT = (".jpg", ".jpeg", ".png", ".webp")
+_pictures, _library = None, None
+
+def all_pictures():
+    """Every picture under photos/ (commons and its sub-folders, bower-site/works, ...), relative paths with /."""
+    global _pictures
+    if _pictures is None:
+        _pictures = []
+        for root, dirs, files in os.walk(PHOTOS):
+            dirs.sort()
+            for f in sorted(files):
+                if f.lower().endswith(PICTURE_EXT):
+                    _pictures.append(os.path.relpath(os.path.join(root, f), PHOTOS).replace("\\", "/"))
+    return _pictures
+
+def library_entries():
+    """Entries of every library.json under photos/, by the picture's path relative to photos/: any dict in it with a
+    "file" (or "path") naming a picture, relative to that library's folder."""
+    global _library
+    if _library is None:
+        _library = {}
+        for root, dirs, files in os.walk(PHOTOS):
+            if "library.json" not in files:
+                continue
+            try:
+                lib = load(os.path.join(root, "library.json"))
+            except Exception:
+                continue
+            base = os.path.relpath(root, PHOTOS).replace("\\", "/")
+            def walk(x):
+                if isinstance(x, dict):
+                    f = x.get("file") or x.get("path")
+                    if isinstance(f, str) and f.lower().endswith(PICTURE_EXT):
+                        rel = os.path.normpath(os.path.join(base, f)).replace("\\", "/")
+                        _library.setdefault(rel, x)
+                    for v in x.values():
+                        walk(v)
+                elif isinstance(x, list):
+                    for v in x:
+                        walk(v)
+            walk(lib)
+    return _library
+
+def picture_file(part):
+    """(path, found_by_new_rule) for a recipe's picture name. The old rule first (the one .jpg at the top of
+    photos/commons/ whose name contains part), so existing recipes resolve exactly as before; when that finds
+    nothing, or part names a path ("bower-site/works/new-bower.jpg", "commons/paintings/x"), any jpg, png or webp
+    under photos/ whose path relative to photos/ ends with part, or whose file name contains it."""
+    if "/" not in part:
+        hits = [f for f in os.listdir(COMMONS) if f.lower().endswith(".jpg") and part.lower() in f.lower()]
+        if len(hits) > 1:                                    # the picture library landing beside the photographs: the
+            exact = [f for f in hits if part in f]           # name as written (case kept), then photographs only
+            if len(exact) != 1:
+                exact = [f for f in (exact or hits) if picture_kind(picture_meta(os.path.join(COMMONS, f))) == "photograph"]
+            if len(exact) == 1:
+                hits = exact
+        if len(hits) == 1:
+            return os.path.join(COMMONS, hits[0]), False
+        if len(hits) > 1:
+            raise SystemExit("picture %r: %d files match in photos/commons/" % (part, len(hits)))
+    p = part.lower()
+    exact = [r for r in all_pictures() if r.lower() == p or r.lower().endswith("/" + p)]
+    hits = exact or [r for r in all_pictures() if p in r.lower().rsplit("/", 1)[-1] or ("/" in p and p in r.lower())]
+    if len(hits) != 1:
+        raise SystemExit("picture %r: %d files match under photos/%s" % (part, len(hits), (": " + ", ".join(hits[:6])) if hits else ""))
+    return os.path.join(PHOTOS, hits[0]), True
+
+def picture_meta(path):
+    """What is known of a picture: its sidecar (same name, .json) over its library.json entry."""
+    rel = os.path.relpath(path, PHOTOS).replace("\\", "/")
+    meta = dict(library_entries().get(rel, {}))
+    side = os.path.splitext(path)[0] + ".json"
+    if os.path.exists(side):
+        try:
+            meta.update(load(side))
+        except Exception:
+            pass
+    return meta
+
+ARTWORK_WORDS = ("painting", "print", "drawing", "engraving", "etching", "woodcut", "lithograph", "illustration",
+                 "watercolour", "watercolor", "mezzotint", "aquatint", "cyanotype", "plate")
+KIND_PLURAL = {"plate": "printed plates", "print": "prints", "cyanotype": "cyanotypes", "painting": "paintings",
+               "drawing": "drawings", "engraving": "engravings", "etching": "etchings", "woodcut": "woodcuts",
+               "lithograph": "lithographs", "illustration": "illustrations", "watercolour": "watercolours",
+               "watercolor": "watercolours", "mezzotint": "mezzotints", "aquatint": "aquatints"}
+
+def picture_kind(meta):
+    """"generated", an artwork word (plate, print, painting, cyanotype, ...) or "photograph", from a picture's sidecar
+    or library entry: its kind/medium fields, else the first word of its credit ("Photo: ...", "Plate: ...")."""
+    if meta.get("generated"):
+        return "generated"
+    words = " ".join(str(meta.get(k, "")) for k in ("kind", "medium", "type", "family", "technique")).lower()
+    for w in ARTWORK_WORDS:
+        if w in words:
+            return w
+    lead = str(meta.get("credit", "")).split(":", 1)[0].strip().lower() if ":" in str(meta.get("credit", "")) else ""
+    if lead and lead not in ("photo", "photograph", "photos", "visualisation") and len(lead) < 24:
+        return lead
+    return "photograph"
+
+def read_rgba(path):
+    """Any picture as BGRA uint8 (opaque if it has no alpha); paths with non-ASCII characters too."""
+    im = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_UNCHANGED)
+    if im is None:
+        raise SystemExit("cannot read %s" % path)
+    if im.ndim == 2:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGRA)
+    elif im.shape[2] == 3:
+        im = np.dstack([im, np.full(im.shape[:2], 255, np.uint8)])
+    if im.dtype != np.uint8:
+        im = (im / 257).astype(np.uint8)
+    return im
+
+def ease_out(u):
+    u = min(1.0, max(0.0, u))
+    return 1 - (1 - u) ** 3
+
 class Garden:
     def __init__(self, path):
         self.r = r = load(path)
@@ -129,7 +315,10 @@ class Garden:
         self.allbeats = bt
         self.k0 = r.get("song_start_beat", 0)
         self.nbeats = r.get("beats", 16)
-        if self.k0 + 3 * self.nbeats >= len(bt):
+        if r.get("loop_audio") or r.get("song_cut"):         # the x3 film is the loop itself three times: one pass is enough
+            if self.k0 + self.nbeats >= len(bt):
+                raise SystemExit("the song has %d beats; the loop from beat %d needs %d" % (len(bt), self.k0, self.k0 + self.nbeats + 1))
+        elif self.k0 + 3 * self.nbeats >= len(bt):
             raise SystemExit("the song has %d beats; three loops from beat %d need %d" % (len(bt), self.k0, self.k0 + 3 * self.nbeats + 1))
         self.t0 = bt[self.k0]
         self.grounds, self.ground_info = {}, {}
@@ -146,6 +335,10 @@ class Garden:
         self.setup_still()
         self.setup_cards()
         self.setup_film()
+        self.setup_figures()                                 # opt-in: other central figures
+        self.setup_pieces()                                  # opt-in: torn pieces of any picture
+        self.dots = {}                                       # stipple dots, computed once per picture
+        self.stip = self.r.get("stipple", {})                # opt-in: stipple options by kind (ground, figure, card)
 
     # -- time: one pass of the loop over beats k .. k + nbeats of the song
     def beat_times(self, p=0):
@@ -218,15 +411,29 @@ class Garden:
     def film_set(self, rel, feather):
         """One folder of film frames: its files, count, background, scale against out/<building>.png and edge fade."""
         d = os.path.join(HERE, rel)
-        meta = load(os.path.join(d, "meta.json"))
-        n = int(meta["frames"] if isinstance(meta.get("frames"), int) else meta["frame_count"])
-        bg = meta.get("background", "white").split()[0]      # "alpha (transparent; ...)" reads as alpha
-        if bg not in ("white", "alpha"):
-            raise SystemExit("film %s: background %r is neither white nor alpha" % (rel, bg))
-        files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
-        missing = [p for p in files if not os.path.exists(p)]
-        if missing:
-            raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (rel, len(missing), n, missing[0]))
+        if not os.path.exists(os.path.join(d, "meta.json")) and os.path.isdir(os.path.join(d, "frames")):
+            # a style folder still being made (out/styles/<style>/ before its meta.json is written): the frames there
+            # so far, each missing frame stood in for by the nearest one made; RGBA, on the render's grid
+            have = sorted(int(f[:4]) for f in os.listdir(os.path.join(d, "frames")) if f[:4].isdigit() and f.endswith(".png"))
+            if not have:
+                raise SystemExit("film %s: no frames yet" % rel)
+            n = max(151, have[-1] + 1)
+            near = [min(have, key=lambda h: (abs(h - i), h)) for i in range(n)]
+            files = [os.path.join(d, "frames", "%04d.png" % j) for j in near]
+            print("film %s: no meta.json yet; %d of %d frames made (%s), each missing one shown as the nearest made"
+                  % (rel, len(have), n, ", ".join(str(h) for h in have[:8]) + (" ..." if len(have) > 8 else "")))
+            meta = {"frames": n, "background": "alpha", "partial": have}
+            bg = "alpha"
+        else:
+            meta = load(os.path.join(d, "meta.json"))
+            n = int(meta["frames"] if isinstance(meta.get("frames"), int) else meta["frame_count"])
+            bg = meta.get("background", "white").split()[0]      # "alpha (transparent; ...)" reads as alpha
+            if bg not in ("white", "alpha"):
+                raise SystemExit("film %s: background %r is neither white nor alpha" % (rel, bg))
+            files = [os.path.join(d, "frames", "%04d.png" % i) for i in range(n)]
+            missing = [p for p in files if not os.path.exists(p)]
+            if missing:
+                raise SystemExit("film %s: %d of its %d frames are missing, first %s" % (rel, len(missing), n, missing[0]))
         sc = float(meta.get("scale", 1))
         ren = cv2.imread(os.path.join(HERE, "out", self.bname + ".png"), cv2.IMREAD_UNCHANGED)
         first = cv2.imread(files[0], cv2.IMREAD_UNCHANGED)
@@ -378,15 +585,44 @@ class Garden:
         if key in self.grounds:
             return self.grounds[key]
         g = self.r["grounds"][key]
-        path = photo_file(g["photo"])
+        path, new_rule = picture_file(g["photo"])
         im = imread_any(path)
+        if im is None:                                       # opt-in sources only: png or webp with alpha, etc.
+            im = read_rgba(path)[..., :3]
+        crop = g.get("crop")                                 # opt-in: [x0, y0, x1, y1] shares, e.g. above a picture's feet
+        if crop:
+            ih, iw = im.shape[:2]
+            im = im[int(round(crop[1] * ih)):int(round(crop[3] * ih)), int(round(crop[0] * iw)):int(round(crop[2] * iw))]
         h, w = im.shape[:2]
         W, H = self.W, self.H
+        if g.get("fit") == "width":                          # opt-in: a print on the paper, not full-bleed
+            S = g.get("width", 1.0) * W / w
+            bw, bh = int(round(w * S)), int(round(h * S))
+            ax, ay = g.get("at", [0.5, 0.5])
+            x0, y0 = int(round(ax * W - bw / 2)), int(round(ay * H - bh / 2))
+            pic = cv2.resize(im, (bw, bh), interpolation=cv2.INTER_AREA if S < 1 else cv2.INTER_CUBIC)
+            if "gain" in g:
+                pic = np.clip(pic.astype(np.float32) * g["gain"], 0, 255).astype(np.uint8)
+            out = np.clip(self.paper, 0, 255).astype(np.uint8)
+            X0, Y0, X1, Y1 = max(0, x0), max(0, y0), min(W, x0 + bw), min(H, y0 + bh)
+            out[Y0:Y1, X0:X1] = pic[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0]
+            self.grounds[key] = out
+            self.ground_info[key] = {"photo": os.path.relpath(path, HERE).replace("\\", "/"), "frame_px_per_photo_px": S / self.F,
+                                     "band": [X0, Y0, X1, Y1], "size": [w, h], "focus_used": [0.5, 0.5]}
+            if crop:
+                self.ground_info[key]["crop"] = crop
+            return out
         th = np.radians(g.get("turn", 0.0))
         c, s = abs(np.cos(th)), abs(np.sin(th))
         S = max((W * c + H * s) / w, (W * s + H * c) / h) * g.get("scale", 1.0)
         ex, ey = (W * c + H * s) / (2 * S), (W * s + H * c) / (2 * S)    # half the frame's reach, photo px
-        fx, fy = g.get("focus", [0.5, 0.5])
+        focus = g.get("focus")
+        if focus is None or focus == "library":              # a library.json entry's focus, for pictures found the new way
+            lib = picture_meta(path).get("focus") if (new_rule or focus == "library") else None
+            focus = lib or [0.5, 0.5]
+            if crop and lib:                                 # the library's focus is in shares of the whole picture
+                focus = [(lib[0] - crop[0]) / (crop[2] - crop[0]), (lib[1] - crop[1]) / (crop[3] - crop[1])]
+        fx, fy = focus
         cx = min(max(fx * w, ex), w - ex)
         cy = min(max(fy * h, ey), h - ey)
         r = 1.0
@@ -401,6 +637,8 @@ class Garden:
         self.grounds[key] = out
         self.ground_info[key] = {"photo": os.path.relpath(path, HERE).replace("\\", "/"), "frame_px_per_photo_px": S / self.F,
                                  "focus_used": [cx / w, cy / h], "size": [w, h]}
+        if crop:
+            self.ground_info[key]["crop"] = crop
         return out
 
     # -- plants
@@ -533,6 +771,237 @@ class Garden:
             self.still[c["id"]] = (rgba, x, y, c.get("layer", "front"))
             self.cards.add(c["id"])
 
+    # -- other figures (opt-in): any RGBA cut-out in the six-bay Bower's place, one at a time
+    def setup_figures(self):
+        spec = dict(self.r.get("figures", {}))
+        self.fig0 = None
+        if "figure" in self.r:                               # one figure for the whole reel, in place of the Bower
+            spec["figure"] = self.r["figure"]
+            self.fig0 = "figure"
+        self.fig_spec, self.figs, self.fig_cache = spec, {}, {}
+        if "bower" in spec:
+            raise SystemExit("figures: the id \"bower\" is kept for the six-bay Bower")
+
+    def fig(self, fid):
+        """A figure built once: its variants (planted, bare) as RGBA on a paper cut-out at master scale, where it
+        goes, and each variant's own shape (for filling with a ground)."""
+        if fid in self.figs:
+            return self.figs[fid]
+        f = self.fig_spec[fid]
+        if "plate" in f:                                     # opt-in: the website's kind of plate, made from the studio's passes
+            pl = self.plate(f["plate"]["passes"], f["plate"]["frame"])
+            bare = self.plate(f["plate"]["passes"], f["plate"]["bare"]) if "bare" in f["plate"] else None
+        else:
+            pl = read_rgba(os.path.join(HERE, f["image"]))
+            bare = read_rgba(os.path.join(HERE, f["bare"])) if f.get("bare") else None
+        if bare is not None and bare.shape != pl.shape:
+            raise SystemExit("figure %s: %s and %s differ in size" % (fid, f["image"], f["bare"]))
+        u = pl[..., 3] if bare is None else np.maximum(pl[..., 3], bare[..., 3])
+        ys, xs = np.nonzero(u > 8)
+        x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+        k = (f["height"] * self.H / (y1 - y0)) if "height" in f else f.get("width", 0.9) * self.W / (x1 - x0)
+        cx, cy = f.get("centre", [0.5, 0.5])
+        ox, oy = cx * self.W - k * (x0 + x1) / 2, cy * self.H - k * (y0 + y1) / 2
+        m = f.get("margin", 6) * self.F                      # the paper margin, master px
+        pad = int(np.ceil(m * 1.4)) + 6
+        X, Y = ox + k * x0 - pad, oy + k * y0 - pad
+        bx, by = int(np.floor(X)), int(np.floor(Y))
+        w, h = int(np.ceil((x1 - x0) * k)) + 2 * pad + 2, int(np.ceil((y1 - y0) * k)) + 2 * pad + 2
+        A = np.array([[k, 0, ox - bx], [0, k, oy - by]])
+        flag = cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA if k < 0.5 else cv2.INTER_LINEAR
+        def place(im):
+            a = im[..., 3:4].astype(np.float32) / 255
+            pm = np.dstack([im[..., :3].astype(np.float32) * a, a[..., 0] * 255])   # premultiplied, so no fringe
+            if k < 1:                                        # reduce first, so nothing aliases, then place
+                pr = cv2.resize(pm, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+                rx, ry = pr.shape[1] / pm.shape[1], pr.shape[0] / pm.shape[0]
+                A2 = np.array([[k / rx, 0, ox - bx], [0, k / ry, oy - by]])
+                pm = cv2.warpAffine(pr, A2, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
+            else:
+                pm = cv2.warpAffine(pm, A, (w, h), flags=flag, borderValue=(0, 0, 0, 0))
+            al = np.clip(pm[..., 3] / 255, 0, 1)
+            rgb = pm[..., :3] / np.maximum(al, 1e-3)[..., None]
+            return np.clip(rgb, 0, 255), al
+        variants = {"planted": place(pl)}
+        if bare is not None:
+            variants["bare"] = place(bare)
+        rng = np.random.default_rng(zlib.crc32(fid.encode()))
+        n = cv2.GaussianBlur(rng.standard_normal((h, w)).astype(np.float32), (0, 0), 4 * self.F)
+        n /= np.abs(n).max() + 1e-6                          # one scissor wobble for every variant, so the edge does not jump
+        def paper_of(shape):
+            """The paper: the shape (small gaps closed, holes filled, so windows and lattices are backed by paper),
+            grown by the margin, its edge a little uneven, as scissors leave it."""
+            sh = (shape > f.get("threshold", 0.35)).astype(np.uint8)
+            if f.get("close", 3):
+                kk = int(round(f.get("close", 3) * self.F)) | 1
+                sh = cv2.morphologyEx(sh, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kk, kk)))
+            if f.get("holes", "fill") == "fill":
+                ff = np.pad(sh, 1).copy()
+                mask = np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8)
+                cv2.floodFill(ff, mask, (0, 0), 2)
+                sh = (ff[1:-1, 1:-1] != 2).astype(np.uint8)
+            d = cv2.distanceTransform((1 - sh).astype(np.uint8), cv2.DIST_L2, 5)
+            pa = np.clip(m * (1 + 0.3 * n) - d + 0.5, 0, 1) if m > 0 else np.maximum(sh.astype(np.float32), shape)
+            return cv2.GaussianBlur(pa, (0, 0), 0.6 * self.F)
+        if f.get("paper_shape") == "union":                  # one paper for both variants
+            u = paper_of(np.maximum.reduce([a for _, a in variants.values()]))
+            papers = {v: u for v in variants}
+        else:                                                # each variant cut round its own shape
+            papers = {v: paper_of(a) for v, (_, a) in variants.items()}
+        white = np.array(f.get("paper", [241, 244, 245]), np.float32)
+        out = {"x": bx, "y": by, "size": (w, h), "k": k, "rgba": {}, "members": {}}
+        for v, (rgb, al) in variants.items():
+            col = rgb * al[..., None] + white * (1 - al[..., None])
+            out["rgba"][v] = np.dstack([np.clip(col, 0, 255), np.maximum(papers[v], al) * 255]).astype(np.uint8)
+            out["members"][v] = al
+        self.figs[fid] = out
+        return out
+
+    @staticmethod
+    def plate(passes, frame):
+        """styles.stipple_source of one frame of a passes folder (the timber as graphite line work on white, the plants
+        in their own colour: what the website's stipple field is tuned for), as BGRA with the beauty frame's alpha."""
+        import styles
+        d = os.path.join(HERE, passes)
+        meta = styles.load_passes(d)
+        fr = styles.Frame(d, "%04d.png" % frame, meta["legend"])
+        fr.camera = meta.get("camera")
+        rgb = styles.stipple_source(fr)
+        return np.dstack([np.clip(rgb[..., ::-1] * 255 + 0.5, 0, 255), np.clip(fr.alpha * 255 + 0.5, 0, 255)]).astype(np.uint8)
+
+    def fig_rgba(self, state):
+        """(rgba, x, y) of a figure state: ("fig", id, variant) as it is, or ("fig", id, variant, ground) with its
+        shape filled with that ground's pixels exactly where it lies."""
+        F = self.fig(state[1])
+        rgba = F["rgba"][state[2]]
+        if len(state) == 3:
+            return rgba, F["x"], F["y"]
+        if state in self.fig_cache:
+            return self.fig_cache[state], F["x"], F["y"]
+        g = self.ground(state[3])
+        h, w = rgba.shape[:2]
+        H, W = g.shape[:2]
+        bx, by = F["x"], F["y"]
+        out = rgba.copy()
+        x0, y0, x1, y1 = max(0, bx), max(0, by), min(W, bx + w), min(H, by + h)
+        m = F["members"][state[2]][y0 - by:y1 - by, x0 - bx:x1 - bx, None]
+        reg = out[y0 - by:y1 - by, x0 - bx:x1 - bx, :3].astype(np.float32)
+        out[y0 - by:y1 - by, x0 - bx:x1 - bx, :3] = np.clip(reg * (1 - m) + g[y0:y1, x0:x1].astype(np.float32) * m, 0, 255).astype(np.uint8)
+        if len(self.fig_cache) > 3:
+            self.fig_cache.pop(next(iter(self.fig_cache)))
+        self.fig_cache[state] = out
+        return out, bx, by
+
+    # -- torn pieces (opt-in): a piece of any picture, torn from it, landing like a plant
+    def setup_pieces(self):
+        self.pieces = {}
+        for pc in self.r.get("pieces", []):
+            path, _ = picture_file(pc["photo"])
+            im = read_rgba(path)[..., :3]
+            ih, iw = im.shape[:2]
+            c = pc.get("crop", [0, 0, 1, 1])
+            px0, py0, px1, py1 = int(c[0] * iw), int(c[1] * ih), int(c[2] * iw), int(c[3] * ih)
+            w = int(round(pc.get("width", 0.3) * self.W)); s = w / (px1 - px0); h = int(round((py1 - py0) * s))
+            amp = pc.get("tear", 7) * self.F                 # how far the torn edge wanders, master px
+            fringe = pc.get("fringe", 4) * self.F            # the white core torn paper shows
+            pad = int(amp + fringe) + 8
+            # the picture a little beyond the crop where it has more, so the tear can wander outwards
+            ex = int(np.ceil(pad / s))
+            X0, Y0, X1, Y1 = max(0, px0 - ex), max(0, py0 - ex), min(iw, px1 + ex), min(ih, py1 + ex)
+            A = np.array([[s, 0, (X0 - px0) * s + pad], [0, s, (Y0 - py0) * s + pad]])
+            src = im[Y0:Y1, X0:X1]
+            if s < 1:                                        # reduce first, so nothing aliases
+                pre = cv2.resize(src, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+                A[0, 0], A[1, 1] = s * src.shape[1] / pre.shape[1], s * src.shape[0] / pre.shape[0]
+                src = pre
+            pic = cv2.warpAffine(src, A, (w + 2 * pad, h + 2 * pad), flags=cv2.INTER_CUBIC if s > 1 else cv2.INTER_LINEAR,
+                                 borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+            yy, xx = np.mgrid[0:h + 2 * pad, 0:w + 2 * pad].astype(np.float32)
+            sd = np.minimum.reduce([xx - pad, w + pad - xx, yy - pad, h + pad - yy])   # inside the rectangle: positive
+            rng = np.random.default_rng(zlib.crc32(pc["id"].encode()))
+            def noise(sig):
+                n = cv2.GaussianBlur(rng.standard_normal(sd.shape).astype(np.float32), (0, 0), sig)
+                return n / (np.abs(n).max() + 1e-6)
+            coarse, fine, core = noise(9 * self.F), noise(1.2 * self.F), noise(5 * self.F)
+            edge = amp * (0.5 + 0.5 * coarse) + 0.25 * amp * fine
+            inner = np.clip(sd - edge + 0.5, 0, 1)
+            outer = np.clip(sd - edge + fringe * (0.6 + 0.4 * core) + 0.5, 0, 1)
+            rgb = pic * inner[..., None] + np.array([238, 242, 244], np.float32) * (1 - inner[..., None])
+            rgba = np.dstack([np.clip(rgb, 0, 255), outer * 255]).astype(np.uint8)
+            x, y = pc["at"][0] * self.W - rgba.shape[1] / 2, pc["at"][1] * self.H - rgba.shape[0] / 2
+            if pc.get("turn"):
+                rgba, x, y = turned(rgba, pc["turn"], x, y)
+            self.still[pc["id"]] = (rgba, x, y, pc.get("layer", "front"))
+            meta = picture_meta(path)
+            self.pieces[pc["id"]] = {"picture": os.path.relpath(path, HERE).replace("\\", "/"), "crop": c,
+                                     "credit": meta.get("credit", ""), "licence": meta.get("licence", ""), "kind": picture_kind(meta)}
+
+    # -- stipple (opt-in): grounds, figures and cards redrawn as the website's dots
+    def stipple_dots(self, src):
+        """The dots of one picture at master scale, once. src: ("ground", key), a figure or Bower state, or
+        ("card", id)."""
+        if src in self.dots:
+            return self.dots[src]
+        import styles
+        canvas = np.zeros((self.H, self.W, 4), np.uint8)
+        off = (0, 0)
+        if src[0] == "ground":
+            g = self.ground(src[1])
+            band = self.ground_info[src[1]].get("band")
+            if band:                                         # a print on the paper: its dots grow from its own bottom edge
+                X0, Y0, X1, Y1 = band
+                canvas = np.dstack([g[Y0:Y1, X0:X1], np.full((Y1 - Y0, X1 - X0), 255, np.uint8)])
+                off = (X0, Y0)
+            else:
+                canvas[..., :3] = g; canvas[..., 3] = 255
+            opt = {"paintBoost": 1.5, "paintDepth": 0.95, **self.stip.get("ground", {}), **self.r["grounds"][src[1]].get("stipple", {})}
+        elif src[0] == "card":
+            rgba, x, y, _ = self.still[src[1]]
+            self.paste(canvas, rgba, x, y)
+            opt = {**self.stip.get("card", {})}
+        else:
+            rgba, x, y = self.figure_rgba(src)
+            self.paste(canvas, rgba, x, y)
+            fid = src[1] if src[0] == "fig" else "bower"
+            opt = {**self.stip.get("figure", {}), **(self.fig_spec.get(fid, {}).get("stipple", {}) if src[0] == "fig" else {})}
+        opt = {k: (tuple(v) if isinstance(v, list) else v) for k, v in opt.items()}
+        scale = styles.REEL_SCALE * self.F * self.fw / 1080.0
+        if src[0] != "ground":                               # a figure or card grows from its own feet, not the frame's foot
+            rows = np.nonzero((canvas[..., 3] > 8).any(1))[0]
+            if len(rows):
+                y0, y1 = max(0, rows[0] - 8), min(canvas.shape[0], rows[-1] + 9)
+                canvas, off = canvas[y0:y1], (0, y0)
+        d = styles.stipple_dots(canvas[..., [2, 1, 0, 3]], scale=scale, **opt)
+        d["offset"] = off
+        self.dots[src] = d
+        return d
+
+    @staticmethod
+    def paste(canvas, rgba, x, y):
+        x, y = int(round(x)), int(round(y))
+        h, w = rgba.shape[:2]
+        H, W = canvas.shape[:2]
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+        if x0 < x1 and y0 < y1:
+            canvas[y0:y1, x0:x1] = rgba[y0 - y:y1 - y, x0 - x:x1 - x]
+
+    def lay_stipple(self, canvas, src, p, t):
+        import styles
+        d = self.stipple_dots(src)
+        st = styles.stipple_draw(d, p, t)
+        x0, y0 = d.get("offset", (0, 0))
+        h, w = st.shape[:2]
+        a = st[..., 3:4]
+        reg = canvas[y0:y0 + h, x0:x0 + w]
+        reg *= 1 - a
+        reg += st[..., 2::-1] * 255 * a
+
+    def figure_rgba(self, state):
+        """(rgba, x, y) of any figure state: the Bower's ("hero", ("cut", ground)) or another figure's."""
+        if state[0] == "fig":
+            return self.fig_rgba(state)
+        return self.bower(state), self.bx, self.by
+
     # -- frames
     def plan(self, bt):
         """For each frame of one pass (beat times bt, from 0), the key of its drawing; and the events.
@@ -572,10 +1041,13 @@ class Garden:
         order = [p["id"] for p in self.r.get("plants", [])] + list(self.still)
         poses = self.r.get("landing", [])
         keys = []
+        nb = lambda f, beats: max(0, round(self.at_beat(bt, min(self.nbeats + 1, f + beats)) * self.fps) - round(self.at_beat(bt, f) * self.fps))
         for i in range(nframes):
             ground, bower, placed, last_land = "paper", "hero", [], None
             view = None
             prev_ground, last_f = "paper", None
+            fig, variant = self.fig0, "planted"              # opt-in: another figure in the Bower's place
+            stg, stf, stc = [], None, {}                     # opt-in: stippled grounds (stacked), figure, cards
             for e, f in zip(evs, frames):
                 if f > i:
                     break
@@ -583,12 +1055,40 @@ class Garden:
                     prev_ground, last_f = ground, f
                 if "view" in e:                              # the film seen whole, or a crop of it
                     view = None if e["view"] in (None, "wide") else tuple(e["view"])
+                if "figure" in e:                            # opt-in: the central figure changes (one at a time)
+                    v = e["figure"]
+                    if v != "bower" and v not in self.fig_spec:
+                        raise SystemExit("event at beat %g: no figure called %r" % (e["beat"], v))
+                    fig, variant = (None if v == "bower" else v), "planted"
+                    if not ("bower" in e and "stipple" in e):
+                        stf = None
                 if "ground" in e:
                     ground = e["ground"]
+                    if "stipple" in e and ground != "paper":  # opt-in: it arrives as dots, growing from the bottom
+                        st = {"src": ("ground", ground), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                        stg = (stg if e.get("stack") else []) + [st]   # stack: the ones before stay
+                    else:
+                        stg = []
                 if "bower" in e:
                     v = e["bower"]
-                    if v == "hero":
+                    if fig is not None:                      # another figure: as it is, bare, filled, or hidden
+                        if v in ("hero", "planted"):
+                            variant, bower = "planted", ("fig", fig, "planted")
+                        elif v == "bare":
+                            if "bare" not in self.fig_spec[fig]:
+                                raise SystemExit("event at beat %g: figure %s has no bare twin" % (e["beat"], fig))
+                            variant, bower = "bare", ("fig", fig, "bare")
+                        elif v == "none":
+                            bower = ("none",)
+                        elif v == "film":
+                            raise SystemExit("event at beat %g: a film belongs to the six-bay Bower, not figure %s" % (e["beat"], fig))
+                        else:
+                            src = prev_ground if v == "relay" else v
+                            bower = ("fig", fig, variant) if src == "paper" else ("fig", fig, variant, src)
+                    elif v == "hero":
                         bower = "hero"
+                    elif v == "none":                        # opt-in: no figure at all
+                        bower = ("none",)
                     elif v == "film":
                         if not self.film:
                             raise SystemExit("event at beat %g: bower film, but the recipe has no film" % e["beat"])
@@ -596,14 +1096,53 @@ class Garden:
                     else:
                         src = prev_ground if v == "relay" else v
                         bower = "hero" if src == "paper" else ("cut", src)
+                    stf = None
+                    if "stipple" in e and bower not in (("none",), "film"):
+                        stf = {"src": bower, "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                elif "figure" in e and fig is not None:
+                    bower = ("fig", fig, "planted")
+                elif "figure" in e:
+                    bower = "hero"
                 if "land" in e:
-                    if e["land"] not in placed:
-                        placed.append(e["land"])
-                    if "mix" not in e:                       # a mixed landing fades in, without the poses
-                        last_land = (e["land"], f)
+                    if e["land"] in self.cards and "stipple" in e:   # opt-in: a card arriving as dots
+                        stc[e["land"]] = {"src": ("card", e["land"]), "f": f, "n": nb(e["beat"], e["stipple"]), "thin": None, "from": e.get("from", self.r.get("stipple_from", 0.0))}
+                    else:
+                        if e["land"] not in placed:
+                            placed.append(e["land"])
+                        if "mix" not in e:                   # a mixed landing fades in, without the poses
+                            last_land = (e["land"], f)
                 if "clear" in e:
                     c = e["clear"]
                     placed = [] if c == "all" else [x for x in placed if x not in c]
+                    stc = {} if c == "all" else {k: v for k, v in stc.items() if k not in c}
+                if "thin" in e:                              # opt-in: what is in dots thins away, from the top down
+                    what = e.get("what", ["ground", "figure", "cards"])
+                    for slot, st in tuple(("ground", s) for s in stg) + (("figure", stf),) + tuple(("cards", s) for s in stc.values()):
+                        if slot in what and st is not None and st["thin"] is None:
+                            st["thin"] = (f, nb(e["beat"], e["thin"]))
+            overlays = []                                    # (slot, picture, progress, time) of what is drawn in dots
+            if stg or stf or stc:
+                def prog(st):
+                    p0 = st.get("from", 0.0)
+                    p = 1.0 if st["n"] <= 0 else p0 + (1 - p0) * ease_out((i - st["f"] + 0.5) / st["n"])
+                    if st["thin"] is not None:
+                        tf, tn = st["thin"]
+                        u = 1.0 if tn <= 0 else (i - tf + 0.5) / tn
+                        if u >= 1:
+                            return None
+                        p = min(p, 1 - ease_out(u))
+                    return round(p, 4)
+                tt = round(i / self.fps + self.r.get("stipple_time", 0.0), 3)
+                for slot, st in tuple(("ground", s) for s in stg) + (("figure", stf),) + tuple(("card", s) for s in stc.values()):
+                    if st is None:
+                        continue
+                    p = prog(st)
+                    if p is not None and p > 0:
+                        overlays.append((slot, st["src"], p, tt))
+                if stg:
+                    ground = "paper"                         # the dots lie on paper
+                if stf:
+                    bower = ("none",)
             landing = None
             if last_land and last_land[0] in placed:
                 n = i - last_land[1]; acc = 0
@@ -614,7 +1153,8 @@ class Garden:
             cyc = (i // self.boil_every) % 3 if self.boil else 0
             if bower == "film":
                 bower = ("film", self.film_frame(bt, i), view)
-            keys.append((ground, bower, tuple(sorted(placed, key=order.index)), landing, cyc))
+            key = (ground, bower, tuple(sorted(placed, key=order.index)), landing, cyc)
+            keys.append(key + (tuple(overlays),) if overlays else key)   # a sixth part only when something is in dots
         return keys
 
     def piece_at(self, pid):
@@ -635,19 +1175,34 @@ class Garden:
         over(canvas, rgba, int(round(x)), int(round(y)))
 
     def draw(self, key):
-        ground, bower, placed, landing, cyc = key
+        ground, bower, placed, landing, cyc = key[:5]
+        overlays = key[5] if len(key) > 5 else ()
         canvas = self.paper.copy() if ground == "paper" else self.ground(ground).astype(np.float32)
+        for slot, src, p, t in overlays:
+            if slot == "ground":
+                self.lay_stipple(canvas, src, p, t)
         layer = {pid: self.piece_at(pid)[3] for pid in placed}
         for i, pid in enumerate(placed):
             if layer[pid] == "back":
                 self.put(canvas, pid, landing, cyc, i)
         if bower[0] == "film":
             self.lay_film(canvas, bower[1], bower[2])
+        elif bower[0] == "none":
+            pass
+        elif bower[0] == "fig":
+            rgba, x, y = self.fig_rgba(bower)
+            over(canvas, rgba, x, y)
         else:
             over(canvas, self.bower(bower), self.bx, self.by)
+        for slot, src, p, t in overlays:
+            if slot == "figure":
+                self.lay_stipple(canvas, src, p, t)
         for i, pid in enumerate(placed):
             if layer[pid] != "back":
                 self.put(canvas, pid, landing, cyc, i)
+        for slot, src, p, t in overlays:
+            if slot == "card":
+                self.lay_stipple(canvas, src, p, t)
         np.clip(canvas, 0, 255, out=canvas)
         return cv2.resize(canvas.astype(np.uint8), (self.fw, self.fh), interpolation=cv2.INTER_AREA)
 
@@ -664,7 +1219,7 @@ def blend(a, b, w, light="linear"):
     return _L2S[np.clip(m * 4095 + 0.5, 0, 4095).astype(np.int32)]
 
 def describe(e):
-    for k in ("ground", "bower", "land", "clear"):
+    for k in ("ground", "bower", "land", "clear", "figure"):
         if k in e:
             v = e[k]
             return "%s-%s" % (k, v if isinstance(v, str) else "+".join(v))
@@ -693,7 +1248,7 @@ def main(path, keys_only=False):
         if k[0] == "mix":                                    # a frame of a dissolve: made each time, not kept
             return blend(get(k[1]), get(k[2]), k[3], light)
         used.add(k)
-        if k[1][0] == "film":                                # film frames mostly show once: keep only the last few
+        if k[1][0] == "film" or len(k) > 5:                  # film and stipple frames mostly show once: keep only the last few
             if k not in film_cache:
                 if len(film_cache) >= 4:
                     film_cache.pop(next(iter(film_cache)))
@@ -746,6 +1301,16 @@ def main(path, keys_only=False):
         tb = [label_tile(thumbs[b], "beat %d" % b, 294) for b in sorted(thumbs) if b == int(b)]
         cv2.imwrite(os.path.join(out, "contact-beats.jpg"), contact(tb, 8, 294), [cv2.IMWRITE_JPEG_QUALITY, 90])
 
+    strip = {}                                               # opt-in: "strip": {"beat": b, "frames": n}, one arrival frame by frame
+    if G.r.get("strip"):
+        f0 = round(G.at_beat(bt, G.r["strip"]["beat"]) * G.fps)
+        strip = {f: j for j, f in enumerate(range(f0, min(nframes, f0 + G.r["strip"].get("frames", 12))))}
+    def strip_sheet(imgs):
+        if imgs:
+            b = G.r["strip"]["beat"]
+            ts = [label_tile(imgs[j], "beat %g +%d" % (b, j), 238) for j in sorted(imgs)]
+            cv2.imwrite(os.path.join(out, "contact-arrival.jpg"), contact(ts, min(8, len(ts)), 238), [cv2.IMWRITE_JPEG_QUALITY, 90])
+
     if keys_only:
         thumbs = {}
         for f, b in half.items():
@@ -753,27 +1318,33 @@ def main(path, keys_only=False):
         for k, nm in named.items():
             cv2.imwrite(os.path.join(fdir, nm + ".jpg"), get(k), [cv2.IMWRITE_JPEG_QUALITY, 92])
         sheets(thumbs)
+        strip_sheet({j: get(keys[f]) for f, j in strip.items()})
         report(G, cache, worst, nframes, t_start)
         return
 
     import imageio_ffmpeg
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     enc = ["-c:v", "libx264", "-crf", "14", "-preset", "slow", "-pix_fmt", "yuv420p", "-r", str(G.fps), "-movflags", "+faststart"]
+    if G.r.get("encode"):                                    # opt-in: delivery bitrates, as moving.py's "encode"
+        enc = venc(G.r["encode"]) + ["-r", str(G.fps), "-movflags", "+faststart"]
     def pipe(dst):
         return subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (G.fw, G.fh),
                                  "-r", str(G.fps), "-i", "-"] + enc + [dst], stdin=subprocess.PIPE)
     silent = os.path.join(out, G.name + "-silent.mp4")
     proc = pipe(silent)
-    thumbs = {}
+    thumbs, strips = {}, {}
     for i, k in enumerate(keys):
         img = get(k)
         if k in named and not os.path.exists(os.path.join(fdir, named[k] + ".jpg")):
             cv2.imwrite(os.path.join(fdir, named[k] + ".jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
         if i in half:
             thumbs[half[i]] = img
+        if i in strip:
+            strips[strip[i]] = img
         proc.stdin.write(img.tobytes())
     proc.stdin.close(); proc.wait()
     sheets(thumbs)
+    strip_sheet(strips)
     song = os.path.join(HERE, G.r["song"])
     dur = nframes / G.fps
     if G.cut or G.r.get("loop_audio"):
@@ -809,6 +1380,12 @@ def main(path, keys_only=False):
     credits(G, out, used)
     report(G, cache, worst, nframes, t_start)
     print(out)
+
+def venc(spec):
+    """x264 at a recipe's delivery bitrates ({"crf", "maxrate", "bufsize"}), as moving.py encodes them."""
+    return ["-c:v", "libx264", "-crf", str(spec["crf"]), "-maxrate", spec["maxrate"], "-bufsize", spec["bufsize"],
+            "-preset", "slow", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
+            "-color_trc", "bt709", "-color_range", "tv"]
 
 def loop_films(G, ff, song, silent, out, nframes, sr=44100):
     """The sound for a reel with a song_cut or loop_audio, made here sample by sample: the cut's pieces of
@@ -858,8 +1435,8 @@ def loop_films(G, ff, song, silent, out, nframes, sr=44100):
         subprocess.run([ff, "-y", "-loglevel", "error", "-i", silent, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy"] + aac +
                        ["-t", "%.4f" % dur, "-movflags", "+faststart", os.path.join(out, G.name + ".mp4")], check=True)
         open(lst, "w").write("".join("file '%s'\n" % silent.replace("\\", "/") for _ in range(3)))
-        subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav3, "-map", "0:v", "-map", "1:a",
-                        "-c:v", "copy"] + aac + ["-t", "%.4f" % (3 * dur), "-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
+        subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav3, "-map", "0:v", "-map", "1:a"] +
+                       (venc(G.r["encode_x3"]) if G.r.get("encode_x3") else ["-c:v", "copy"]) + aac + ["-t", "%.4f" % (3 * dur), "-movflags", "+faststart", os.path.join(out, G.name + "-x3.mp4")], check=True)
     finally:
         for p in (wav, wav3, lst):
             if os.path.exists(p):
@@ -875,9 +1452,10 @@ def credits(G, out, cache):
     """cache: the key of every drawing shown."""
     marks = load(os.path.join(HERE, "out", G.bname + ".json"))
     used = {pid for k in cache for pid in k[2]}
+    over_srcs = [o[1] for k in cache if len(k) > 5 for o in k[5]]          # what was drawn in dots (opt-in)
     plants, seen = [], set()
     for pid in [p["id"] for p in G.r.get("plants", [])] + list(G.still):
-        if pid not in used or pid in G.cards:
+        if pid not in used or pid in G.cards or pid in G.pieces:
             continue
         a = G.plants[pid]["asset"] if pid in G.plants else pid
         if a in seen:
@@ -888,16 +1466,43 @@ def credits(G, out, cache):
         if pid in G.plant_info:
             row["drawn_from"] = G.plant_info[pid]["photo"]
         plants.append(row)
-    grounds = []
-    for gk in dict.fromkeys(k[0] for k in cache if k[0] != "paper"):
+    grounds, kinds = [], {}
+    gkeys = [k[0] for k in cache if k[0] != "paper"] + [s[1] for s in over_srcs if s[0] == "ground"]
+    for k in cache:                                          # grounds that only fill a figure
+        if isinstance(k[1], tuple) and k[1][0] == "cut":
+            gkeys.append(k[1][1])
+        elif isinstance(k[1], tuple) and k[1][0] == "fig" and len(k[1]) == 4:
+            gkeys.append(k[1][3])
+    for gk in dict.fromkeys(gkeys):
         info = G.ground_info[gk]
-        side = load(os.path.join(HERE, info["photo"][:-4] + ".json"))
+        side = picture_meta(os.path.join(HERE, info["photo"]))
+        kinds[gk] = picture_kind(side)
         grounds.append({"ground": gk, "photo": info["photo"], "credit": side.get("credit", ""), "licence": side.get("licence", "")})
+        if kinds[gk] != "photograph":                        # opt-in sources only: say what it is
+            grounds[-1]["kind"] = kinds[gk]
+            if "crop" in info:
+                grounds[-1]["crop"] = info["crop"]
+    pieces = [dict(G.pieces[pid], piece=pid) for pid in G.pieces if pid in used]
     caption_rows = plants + [{"asset": "%s (ground)" % g["ground"], "credit": g["credit"], "licence": g["licence"]} for g in grounds]
+    caption_rows += [{"asset": "%s (torn piece)" % p["piece"], "credit": p["credit"], "licence": p["licence"]} for p in pieces]
     cr = {"film": G.name, "song": G.r["song"], "song_start_beat": G.k0,
           "buildings": [{"building": G.bname, "snapshot": marks["snapshot"], "variant": marks["variant"]}],
           "patches": load(os.path.join(HERE, "textures", "textures.json")),
           "plants": caption_rows, "plant_pieces": plants, "grounds": grounds}
+    # opt-in parts: other figures, torn pieces, stipple
+    figs = sorted({k[1][1] for k in cache if isinstance(k[1], tuple) and k[1][0] == "fig"} |
+                  {s[1] for s in over_srcs if s[0] == "fig"})
+    hero_shown = any(k[1] == "hero" or (isinstance(k[1], tuple) and k[1][0] == "cut") for k in cache) or \
+                 any(s == "hero" or (isinstance(s, tuple) and s[0] == "cut") for s in over_srcs)
+    film_shown = any(isinstance(k[1], tuple) and k[1][0] == "film" for k in cache)
+    if figs:
+        cr["figures"] = [{"figure": f, **{k: G.fig_spec[f][k] for k in ("image", "bare", "plate") if k in G.fig_spec[f]}} for f in figs]
+        if not hero_shown:
+            cr["buildings"] = []
+    if pieces:
+        cr["torn_pieces"] = pieces
+    if over_srcs:
+        cr["stipple"] = "a port of the website's stipple field (styles.py), drawn here frame by frame"
     if G.film:
         cr["bower_film"] = {"frames": G.film["dir"], "meta": G.film["meta"]}
     if G.cut:
@@ -905,8 +1510,46 @@ def credits(G, out, cache):
     if "beats_file" in G.r:                                  # opt-in, so credits for existing recipes are unchanged
         cr["beats_file"] = G.r["beats_file"]
     write_credits(out, cr)
-    if G.r.get("caption_lines"):                             # opt-in: the caption's opening lines in the recipe's words
-        p = os.path.join(out, "caption-credits.txt")
+    p = os.path.join(out, "caption-credits.txt")
+    allkinds = list(kinds.values()) + [pc["kind"] for pc in pieces]
+    honest = bool(figs or over_srcs or pieces or any(v != "photograph" for v in allkinds)
+                  or any(isinstance(k[1], tuple) and k[1][0] == "none" for k in cache))
+    if honest:                                               # opt-in sources: the header says truly what is in it
+        own = [r["asset"] for r in plants if r["licence"] == OWN]
+        photos = bool(plants) or "photograph" in allkinds or hero_shown
+        arts = sorted({v for v in allkinds if v not in ("photograph", "generated")})
+        gen = "generated" in allkinds
+        what = []
+        if photos:
+            what.append("real photographs")
+        if arts:
+            what.append(" and ".join(KIND_PLURAL.get(a, a + "s") for a in arts))
+        if figs or film_shown or (hero_shown and not photos):
+            what.append("drawings rendered from Bower's own building models")
+        if gen:
+            what.append("Bower's visualisations")
+        say = ", ".join(what[:-1]) + (" and " if len(what) > 1 else "") + what[-1] if what else "paper"
+        head = [("Stipple collage of " if over_srcs and not (hero_shown or plants) else "Collage of ") + say +
+                ("." if gen else "; nothing AI-generated.")]
+        if hero_shown:
+            head.append("Bower's own photographs: the building's cladding" + (", " + ", ".join(own) if own else "") + ".")
+        elif own:
+            head.append("Bower's own photographs: " + ", ".join(own) + ".")
+        if gen:
+            head.append("Visualisations: Bower")
+        rows = []
+        others = {}
+        gen_assets = {"%s (ground)" % g for g, v in kinds.items() if v == "generated"} | \
+                     {"%s (torn piece)" % pc["piece"] for pc in pieces if pc["kind"] == "generated"}
+        for r in caption_rows:
+            if r["licence"] != OWN and r["asset"] not in gen_assets:
+                others.setdefault((r["credit"], r["licence"]), []).append(r["asset"])
+        for (c, lic), assets in others.items():
+            rows.append("%s: %s, %s" % (", ".join(assets), c.removeprefix("Photo: "), lic.split(" http")[0].strip()))
+        if G.r.get("caption_lines"):
+            head = list(G.r["caption_lines"])
+        open(p, "w", encoding="utf8").write("\n".join(head + rows) + "\n")
+    elif G.r.get("caption_lines"):                           # opt-in: the caption's opening lines in the recipe's words
         rest = open(p, encoding="utf8").read().splitlines()[2:]
         open(p, "w", encoding="utf8").write("\n".join(list(G.r["caption_lines"]) + rest) + "\n")
 
