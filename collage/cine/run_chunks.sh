@@ -7,24 +7,39 @@
 set -u
 BL="/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
 TOP=/c/dev/BOWER/Auxin-collage
-MIN_GB=${MIN_GB:-3}
+MIN_GB=${MIN_GB:-2}  # 2 GB for the salt flat; use MIN_GB=3 for the garden
 LOG=$TOP/collage/out/cine/chunks.log
 
 free_gb() { powershell -NoProfile -Command "[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,2)" | tr -d '\r'; }
 disk_gb() { df -BG /c | awk 'NR==2{gsub("G","",$4); print $4}'; }
 
 gate() {
+  # wait for the lock, take it, and only then look at memory; short of memory: give it back, wait a minute, try again
   local waited=0
   while :; do
-    local f; f=$(free_gb)
-    if [ -f "$TOP/.heavy.lock" ]; then reason="lock: $(cat "$TOP/.heavy.lock"), memory $f GB free";
-    elif awk "BEGIN{exit !($f < $MIN_GB)}"; then reason="memory: $f GB free";
-    else break; fi
-    if [ $((waited % 120)) -eq 0 ]; then echo "$(date +%T) waiting ($reason)" | tee -a "$LOG"; fi
-    sleep 10; waited=$((waited + 10))
+    if [ -f "$TOP/.heavy.lock" ]; then
+      if [ $((waited % 120)) -eq 0 ]; then echo "$(date +%T) waiting (lock: $(cat "$TOP/.heavy.lock"))" | tee -a "$LOG"; fi
+      sleep 5; waited=$((waited + 5)); continue
+    fi
+    if ( set -o noclobber; echo "cine (run_chunks $$)" > "$TOP/.heavy.lock" ) 2>/dev/null; then
+      local f; f=$(free_gb)
+      if awk "BEGIN{exit !($f < $MIN_GB)}"; then
+        echo "$(date +%T) holding the lock but only $f GB free (want $MIN_GB): giving it back for a minute" | tee -a "$LOG"
+        release; sleep 60; waited=$((waited + 60)); continue
+      fi
+      echo "$(date +%T) lock taken, $f GB free" | tee -a "$LOG"
+      break
+    fi
+    sleep 3
   done
-  if [ "$(disk_gb)" -lt 3 ]; then echo "$(date +%T) STOP: drive C under 3 GB free" | tee -a "$LOG"; exit 2; fi
+  if [ "$(disk_gb)" -lt 3 ]; then echo "$(date +%T) STOP: drive C under 3 GB free" | tee -a "$LOG"; release; exit 2; fi
+  export CINE_LOCK_HELD=1
 }
+
+release() {
+  if [ -f "$TOP/.heavy.lock" ] && grep -q "run_chunks $$" "$TOP/.heavy.lock"; then rm -f "$TOP/.heavy.lock"; fi
+}
+trap release EXIT
 
 if [ "$1" = "film" ]; then
   a=$2; b=$3; n=$4; spp=${5:-16}; res=${6:-720x1280}
@@ -37,6 +52,7 @@ if [ "$1" = "film" ]; then
     echo "$(date +%T) chunk $s-$e" | tee -a "$LOG"
     "$BL" --background --factory-startup --python "$TOP/collage/cine/film.py" -- frames=$s-$e samples=$spp res=$res lock_wait=86400 2>&1 \
       | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+    release
     sleep 35  # lock manners: let another session take the lock before the next chunk
   done
   echo "$(date +%T) FILM CHUNKS DONE" | tee -a "$LOG"
@@ -44,10 +60,12 @@ elif [ "$1" = "node" ]; then
   shift
   gate
   (cd "$TOP" && node "$@") 2>&1 | tail -30 | tee -a "$LOG"
+  release
   sleep 35
 elif [ "$1" = "once" ]; then
   shift; script=$1; shift
   gate
   "$BL" --background --factory-startup --python "$TOP/$script" "$@" lock_wait=86400 2>&1 | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
+  release
   sleep 35
 fi

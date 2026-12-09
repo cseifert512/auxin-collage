@@ -53,6 +53,8 @@ ARGS = dict(a.split("=", 1) for a in (sys.argv[sys.argv.index("--") + 1:] if "--
 # --- the lock ---------------------------------------------------------------------------------------------------------
 
 def take_lock():
+    if os.environ.get("CINE_LOCK_HELD"):  # run_chunks.sh holds it for this run, checked memory, and releases it after
+        return
     t0, last = time.time(), -1e9
     limit = float(ARGS.get("lock_wait", 3600))
     while LOCK.exists():

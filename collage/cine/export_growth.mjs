@@ -87,6 +87,7 @@ const release = () => {
 process.on('exit', release);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
 async function takeLock() {
+  if (process.env.CINE_LOCK_HELD) return; // run_chunks.sh holds the lock for this run and releases it after
   // looked at every few seconds, so as not to miss the moment between two jobs of one that takes it again and again;
   // said every half minute
   for (let waited = 0; ; waited += 3) {
