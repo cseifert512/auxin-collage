@@ -1,0 +1,42 @@
+{
+  "view": "garden",
+  "song": "music/I Need You - Aloboi.mp3",
+  "beats_file": "beats/i-need-you-aloboi.json",
+  "song_start_beat": 176,
+  "beats": 32,
+  "loop_audio": true,
+  "poster_beat": 30,
+  "caption_lines": ["The Bower's timber frame, with nine years of climbers grown on it in our plant simulator; nothing AI-generated.", "Drawn from the building model, cut on the beat."],
+  "frame": [1080, 1920], "fps": 30, "master": 2,
+  "paper": [236, 233, 226], "seed": 4,
+  "boil": 0, "boil_every": 4,
+  "bower": {"building": "bldg-patches", "bower_width": 0.90, "centre": [0.48, 0.50]},
+  "film": {"frames": "out/growth/six-bay-meadow-v2-rising", "frames_close": "out/growth/six-bay-meadow-v2-rising-2x", "feather": 0.04,
+           "timeline": [[1, 0], [3, 26], [5, 51], [7, 65], [9, 82], [11, 96], [13, 122], [15, 141], [17, 150]],
+           "steps": [12, 37], "step_mix": 4},
+  "grounds": {},
+  "plants": [],
+  "cards": [
+    {"id": "bower", "image": "brand/bower-wordmark.png", "at": [0.48, 0.79], "width": 0.64, "margin": 7, "fill": "ink"}
+  ],
+  "events": [
+    {"beat": 1,  "bower": "film"},
+    {"beat": 1,  "view": [0.445, 0.64, 0.09]},
+    {"beat": 3,  "view": [0.46, 0.60, 0.10]},
+    {"beat": 5,  "view": [0.47, 0.55, 0.11]},
+    {"beat": 7,  "view": [0.345, 0.47, 0.11]},
+    {"beat": 9,  "view": [0.69, 0.47, 0.12]},
+    {"beat": 11, "view": [0.53, 0.40, 0.10]},
+    {"beat": 13, "view": [0.50, 0.355, 0.13]},
+    {"beat": 15, "view": [0.48, 0.31, 0.15]},
+    {"beat": 17, "view": [0.483, 0.56, 0.53]},
+    {"beat": 19, "view": [0.445, 0.64, 0.09]},
+    {"beat": 20, "view": [0.47, 0.55, 0.11]},
+    {"beat": 21, "view": [0.345, 0.47, 0.11]},
+    {"beat": 22, "view": [0.69, 0.47, 0.12]},
+    {"beat": 23, "view": [0.53, 0.40, 0.10]},
+    {"beat": 24, "view": [0.50, 0.355, 0.13]},
+    {"beat": 25, "view": [0.483, 0.56, 0.53]},
+    {"beat": 27, "land": "bower"}
+  ]
+}
