@@ -567,7 +567,7 @@ def reveal_tests(out=None, fps=30, reveal_s=1.5, idle_s=1.0):
             if not backwards:
                 p = ease_out_cubic(t / reveal_s)
             else:   # idles first, then thins away: progress run from 1 back to 0
-                p = 1.0 if i < n_idle else 1 - ease_out_cubic((t - idle_s) / reveal_s)
+                p = 1.0 if i < n_idle else ease_out_cubic(1 - (t - idle_s) / reveal_s)
             t1 = time.time()
             rgba = stipple_draw(dots, p, t)
             times.append(time.time() - t1)
@@ -1244,10 +1244,10 @@ def make_sheet(out=None, styles=None, crop=(1010, 560, 400, 400), frames=(0, 96,
         x, y, w, h = crop
         cells.append(r[0][y:y + h, x:x + w] if r else np.full((400, 400, 3), 200, np.float32))
         hh = max(c.shape[0] for c in cells)
-        row = np.full((hh + lab, sum(c.shape[1] for c in cells) + pad * (len(cells) + 1), 3), 250, np.float32)
+        row = np.full((hh + lab, sum(c.shape[1] for c in cells) + pad * (len(cells) + 1), 3), 250, np.uint8)
         xx = pad
         for c in cells:
-            row[lab:lab + c.shape[0], xx:xx + c.shape[1]] = c
+            row[lab:lab + c.shape[0], xx:xx + c.shape[1]] = np.clip(c, 0, 255).astype(np.uint8)
             xx += c.shape[1] + pad
         cv2.putText(row, s + '   bare | mid-growth (0096) | grown (0150) | 1:1 detail', (pad, 22), font, 0.7, (40, 40, 40), 1, cv2.LINE_AA)
         rows.append(row)
@@ -1260,10 +1260,10 @@ def make_sheet(out=None, styles=None, crop=(1010, 560, 400, 400), frames=(0, 96,
                 cells.append(r[1])
         if not cells:
             continue
-        row = np.full((cells[0].shape[0] + lab, rows[0].shape[1], 3), 250, np.float32)
+        row = np.full((cells[0].shape[0] + lab, rows[0].shape[1], 3), 250, np.uint8)
         xx = pad
         for c in cells:
-            row[lab:lab + c.shape[0], xx:xx + c.shape[1]] = c
+            row[lab:lab + c.shape[0], xx:xx + c.shape[1]] = np.clip(c, 0, 255).astype(np.uint8)
             xx += c.shape[1] + pad
         cv2.putText(row, 'stipple reveal: %s, frames %s at 30 fps' % (name, ', '.join(map(str, idx))), (pad, 22), font, 0.7, (40, 40, 40), 1, cv2.LINE_AA)
         rows.append(row)

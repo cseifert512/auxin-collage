@@ -46,7 +46,7 @@ const studio = await startStudio(PORT, glb ? null : snapshot);
 try {
   const stroke = options.stroke ? { stroke: options.stroke } : {};
   const query = glb
-    ? { plate: '', glb: glb.replaceAll('\\', '/'), eye: options.eye, at: options.at, fov: options.fov ?? '34', ...stroke }
+    ? { plate: '', ground: '0', glb: glb.replaceAll('\\', '/'), eye: options.eye, at: options.at, fov: options.fov ?? '34', ...stroke }
     : { plate: '', passes: '', ground: '0', run: options.run, timber: options.timber ?? 'wood', eye: options.eye, at: options.at, fov: options.fov ?? '34', build: '1', ...stroke };
   const page = await studio.open(query, { width: width / SCALE, height: height / SCALE, scale: SCALE, page: glb ? 'glb.html' : '' });
   const size = await page.js('[window.studio.paper.renderer.domElement.width, window.studio.paper.renderer.domElement.height]');
