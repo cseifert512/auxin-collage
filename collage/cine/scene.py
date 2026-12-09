@@ -1307,12 +1307,20 @@ def _noise2(X, Y, scale, seed, octaves=4):
 
 def salt_material():
     """Still water a few centimetres deep over a salt crust: a mirror, broken near the camera by the crust's polygon
-    ridges standing just proud, and dry pale patches."""
+    ridges standing just proud. The reflection is a little less than the thing itself, as shallow water gives it: about
+    12% of the surface is a dark, cool diffuse (the water's own tint over the crust), which darkens and cools the mirror,
+    and a hair of roughness blurs it more the further the reflected point is from the feet."""
     mat = bpy.data.materials.new("CINE_salt")
     nodes, links = _nodes(mat)
     out = nodes.new("ShaderNodeOutputMaterial")
     bsdf = nodes.new("ShaderNodeBsdfPrincipled")
-    links.new(bsdf.outputs[0], out.inputs[0])
+    tint = nodes.new("ShaderNodeBsdfDiffuse")
+    tint.inputs["Color"].default_value = (0.035, 0.05, 0.075, 1)
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = 0.12
+    links.new(bsdf.outputs[0], mix.inputs[1])
+    links.new(tint.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], out.inputs[0])
     tc = nodes.new("ShaderNodeTexCoord")
     vor = nodes.new("ShaderNodeTexVoronoi")
     vor.feature = "DISTANCE_TO_EDGE"
@@ -1351,7 +1359,7 @@ def salt_material():
     nz.inputs["Detail"].default_value = 3.0
     links.new(tc.outputs["Object"], nz.inputs["Vector"])
     rough_mask = _math(nodes, links, "MULTIPLY", ridge, 0.8)
-    links.new(_math(nodes, links, "ADD", 0.008, _math(nodes, links, "MULTIPLY", rough_mask, 0.6)), bsdf.inputs["Roughness"])
+    links.new(_math(nodes, links, "ADD", 0.02, _math(nodes, links, "MULTIPLY", rough_mask, 0.6)), bsdf.inputs["Roughness"])
     base = _mix(nodes, links, rough_mask, (0.16, 0.16, 0.155), (0.42, 0.41, 0.39))
     links.new(base, bsdf.inputs["Base Color"])
     bsdf.inputs["IOR"].default_value = 1.33
