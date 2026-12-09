@@ -1,0 +1,72 @@
+{
+ "frames": 580,
+ "ease": "linear",
+ "place": true,
+ "days": {
+  "summers": [
+   "06-01",
+   "08-31"
+  ],
+  "hold": 60
+ },
+ "keys": [
+  {
+   "t": 0.0,
+   "eye": [
+    8.678,
+    1.55,
+    10.342
+   ],
+   "at": [
+    0,
+    3.0,
+    0
+   ],
+   "fov": 54,
+   "focus": 12.5,
+   "sun": [
+    172,
+    9.5
+   ]
+  },
+  {
+   "t": 0.5,
+   "eye": [
+    8.833,
+    1.55,
+    9.81
+   ],
+   "at": [
+    0,
+    3.0,
+    0
+   ],
+   "fov": 54,
+   "focus": 12.2,
+   "sun": [
+    172,
+    13.0
+   ]
+  },
+  {
+   "t": 1.0,
+   "eye": [
+    8.961,
+    1.55,
+    9.279
+   ],
+   "at": [
+    0,
+    3.0,
+    0
+   ],
+   "fov": 54,
+   "focus": 11.9,
+   "sun": [
+    172,
+    16.5
+   ]
+  }
+ ],
+ "about": "ten summers from the three-quarter view, south-east, no winters between; the sun crosses from morning to afternoon; the last 2 s hold on the grown Bower"
+}

@@ -521,7 +521,7 @@ def encode_mp4(frames_dir, mp4, fps=30, ground=(236, 233, 226)):
     """frames_dir/NNNN.png (RGBA) laid on paper of colour `ground` and encoded as a small H.264 mp4."""
     import subprocess
     import imageio_ffmpeg
-    files = sorted(f for f in os.listdir(frames_dir) if f.endswith('.png'))
+    files = sorted(f for f in os.listdir(frames_dir) if f.endswith(('.png', '.jpg')))
     first = cv2.imread(os.path.join(frames_dir, files[0]), cv2.IMREAD_UNCHANGED)
     H, W = first.shape[:2]
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', '%dx%d' % (W, H),
@@ -1310,6 +1310,139 @@ def make_sheet(out=None, styles=None, crop=(1010, 560, 400, 400), frames=(0, 96,
     return out
 
 
+LENS = dict(
+    aperture=110.0,     # blur, px at 1080 wide, per dioptre away from focus: radius = aperture * |1/d - 1/focus|
+    max_blur=22.0,      # px at 1080 wide: no more than this, however near or far
+    haze_m=95.0,        # metres over which the air takes 63% of its full paleness
+    haze=0.5,           # the most the air can pale a thing (the far tree line, the sky is given sky_haze)
+    sky_haze=0.18,
+    haze_rgb=(232, 236, 238),
+    grain=2.2,          # grey levels of film grain, finest scale, a new grain each frame
+    vignette=0.11,      # how much the corners darken
+)
+
+
+def _decode_depth(path, rng=256.0):
+    d = cv2.imread(path, cv2.IMREAD_UNCHANGED).astype(np.float64)
+    m = (d[..., 2] * 65536 + d[..., 1] * 256 + d[..., 0]) / 16777215 * rng
+    if d.shape[2] == 4:
+        m[d[..., 3] == 0] = rng
+    return m.astype(np.float32)
+
+
+def lens(rgb, depth, focus, index=0, **opt):
+    """A camera's lens and air on a drawn frame, from its depth pass (metres along the camera's axis).
+
+    rgb     H x W x 3 float, 0..255, the beauty pass laid on its paper
+    depth   H x W float, metres (the far sky about 240)
+    focus   metres from the lens that are sharp
+    index   the frame's number: the grain is new each frame, the same each time the frame is made
+    opt     LENS's keys, to change any of them
+
+    Depth of field is drawn in layers by how far from focus each pixel is (soft bins, so nothing jumps between them as
+    the camera moves), far to near: a layer behind the focus is blurred with its holes (where something nearer hides
+    it) filled from round them, so no halo of what is further still shows round a sharp thing in front; a layer in
+    front of the focus is blurred over what is behind it, as a near grass blade is. Then haze by distance, a fine grain
+    and a slight darkening of the corners."""
+    o = dict(LENS, **opt)
+    H, W = depth.shape
+    k = W / 1080.0
+    d = np.maximum(depth, 0.05)
+    sky = depth > 225
+    # the air: paler and a little cooler with distance
+    h = o['haze'] * (1 - np.exp(-d / o['haze_m']))
+    h[sky] = o['sky_haze']
+    rgb = rgb * (1 - h[..., None]) + np.array(o['haze_rgb'][::-1], np.float32) * h[..., None]
+    # signed blur: + nearer than focus, - further
+    c = np.clip(o['aperture'] * k * (1 / d - 1 / focus), -o['max_blur'] * k, o['max_blur'] * k).astype(np.float32)
+    # layers closer together near the focus, where a small change of blur shows, and wider apart far from it
+    def ladder(top):
+        out_, v = [0.0], 0.0
+        while v < top:
+            v += max(1.5 * k, 0.3 * v)
+            out_.append(v)
+        return out_
+    centres = np.array(sorted(set([-v for v in ladder(-c.min())] + ladder(c.max()))), np.float32)
+    # the layers are worked at half size (blur hides it), and what is in focus gets its full-size detail back after
+    full_rgb, full_c, FH, FW = rgb, c, H, W
+    H, W = H // 2, W // 2
+    rgb = cv2.resize(full_rgb, (W, H), interpolation=cv2.INTER_AREA)
+    c = cv2.resize(full_c, (W, H), interpolation=cv2.INTER_AREA) / 2
+    centres = centres / 2
+    pos = np.interp(c, centres, np.arange(len(centres))).astype(np.float32)
+    out = np.zeros_like(rgb)
+    done_a = np.zeros((H, W), np.float32)
+
+    def blur(img, sig):
+        if sig < 0.6:
+            return img
+        f = 1 if sig < 2.5 else 2 if sig < 8 else 4
+        if f == 1:
+            return cv2.GaussianBlur(img, (0, 0), sig)
+        small = cv2.resize(img, (W // f, H // f), interpolation=cv2.INTER_AREA)
+        small = cv2.GaussianBlur(small, (0, 0), sig / f)
+        return cv2.resize(small, (W, H), interpolation=cv2.INTER_LINEAR)
+
+    for li, cc in enumerate(centres):                    # far (most negative) first
+        w = np.clip(1 - np.abs(pos - li), 0, 1)
+        if not w.any():
+            continue
+        sig = abs(float(cc)) / 2.0
+        if cc < 0:
+            # behind the focus: fill where nearer things hide it, from round about
+            nearer = (pos > li + 1).astype(np.float32)
+            bw = blur(w, sig)
+            bk = blur(np.clip(w + nearer, 0, 1), sig)
+            col = blur(rgb * w[..., None], sig) / np.maximum(bw, 1e-4)[..., None]
+            a = np.clip(bw / np.maximum(bk, 1e-4), 0, 1) * (bk > 1e-3)
+        else:
+            a = blur(w, sig)
+            col = blur(rgb * w[..., None], sig) / np.maximum(a, 1e-4)[..., None]
+        out = col * a[..., None] + out * (1 - a[..., None])
+        done_a = a + done_a * (1 - a)
+    out = out / np.maximum(done_a, 1e-4)[..., None] * (done_a > 1e-4)[..., None] + rgb * (done_a <= 1e-4)[..., None]
+    H, W = FH, FW
+    up = lambda a: cv2.resize(a, (W, H), interpolation=cv2.INTER_LINEAR)
+    detail = full_rgb - up(rgb)
+    keep = np.clip(1.6 - np.abs(full_c) / (1.6 * k), 0, 1)
+    out = up(out) + detail * keep[..., None]
+    # a fine grain, new each frame, strongest in the middle tones
+    r = np.random.default_rng(1000 + index)
+    g = cv2.GaussianBlur(r.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 0.6 * k)
+    lum = out.mean(axis=2) / 255
+    out = out + (o['grain'] * 2.2 * g * (0.4 + 2.4 * lum * (1 - lum)))[..., None]
+    # the corners a little darker
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    rr = ((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2
+    out = out * (1 - o['vignette'] * np.clip(rr / 2, 0, 1) ** 1.5)[..., None]
+    return np.clip(out, 0, 255)
+
+
+def lens_move(raw, outdir, name, quality=94):
+    """A move drawn with --passes=beauty,depth (moves.mjs) through the lens: focus per frame from its move.json."""
+    import time
+    mv = json.load(open(os.path.join(raw, 'move.json')))
+    os.makedirs(os.path.join(outdir, 'frames'), exist_ok=True)
+    g = np.array(STUDIO_PAPER[::-1], np.float32)
+    t0 = time.time()
+    files = sorted(os.listdir(os.path.join(raw, 'beauty')))
+    for n, f in enumerate(files):
+        i = int(f[:4])
+        im = cv2.imread(os.path.join(raw, 'beauty', f), cv2.IMREAD_UNCHANGED).astype(np.float32)
+        if im.shape[2] == 4:
+            a = im[..., 3:] / 255
+            im = im[..., :3] * a + g * (1 - a)
+        depth = _decode_depth(os.path.join(raw, 'depth', f))
+        focus = mv['frames'][i].get('focus', 12.0)
+        res = lens(im, depth, focus, i)
+        cv2.imwrite(os.path.join(outdir, 'frames', f[:4] + '.jpg'), res.astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if n % 60 == 0:
+            print('  lens %s %s, focus %.1f m, %.2f s a frame' % (name, f[:4], focus, (time.time() - t0) / (n + 1)), flush=True)
+    import shutil
+    shutil.copy(os.path.join(raw, 'move.json'), os.path.join(outdir, 'move.json'))
+    move_film(name)
+
+
 STUDIO_PAPER = (253, 252, 249)     # the studio's paper, #fdfcf9 (drawings-in-code/studio/src/paper.ts)
 
 
@@ -1321,7 +1454,7 @@ def move_film(name, mp4=True, frames_dir=None, n_sheet=12):
     d = frames_dir or os.path.join(base, name, 'frames')
     if mp4:
         encode_mp4(d, os.path.join(base, name, name + '.mp4'), ground=STUDIO_PAPER)
-    files = sorted(f for f in os.listdir(d) if f.endswith('.png'))
+    files = sorted(f for f in os.listdir(d) if f.endswith(('.png', '.jpg')))
     pick = [files[int(round(i * (len(files) - 1) / (n_sheet - 1)))] for i in range(n_sheet)]
     TW, pad = 270, 6
     g = np.array(STUDIO_PAPER[::-1], np.float32)
@@ -1401,6 +1534,16 @@ def main(argv):
     pos = [a for a in argv if not a.startswith('--')]
     if pos[0] == 'sheet':
         print(make_sheet())
+        return
+    if pos[0] == 'lens':
+        # styles.py lens <move name> [--raw=<passes folder>] [--keep-raw]: out/moves/<name>/raw (beauty, depth) through
+        # the lens into out/moves/<name>/frames as JPEG, then the mp4 and the contact sheet
+        name = pos[1]
+        raw = os.path.join(HERE, opts['raw']) if 'raw' in opts else os.path.join(HERE, 'out', 'moves', name, 'raw')
+        lens_move(raw, os.path.join(HERE, 'out', 'moves', name), name)
+        if 'keep-raw' not in opts:
+            import shutil
+            shutil.rmtree(raw)
         return
     if pos[0] == 'move':
         for name in pos[1:]:

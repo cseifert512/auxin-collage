@@ -124,7 +124,7 @@ const described = await (await fetch(bowerUrl)).json();
 const bower = described as { stations: { id: string; position: number[] }[]; cables?: { id: string; points: number[][] }[] };
 const bedsUsed = new Set(growth.plants.map((p) => p.stationId));
 // ?ground=0 leaves the ground out, and the rings drawn on it with it
-if (url.get('ground') !== '0') paper.scene.add(drawBeds(bower.stations.filter((s) => bedsUsed.has(s.id))));
+if (url.get('ground') !== '0' && !url.has('place')) paper.scene.add(drawBeds(bower.stations.filter((s) => bedsUsed.has(s.id))));
 // and any cables this version of the building has, strung once the timber stands
 // as thin as they are, or marked in green to be looked at (?lines=marked)
 const steel = drawCables(bower.cables ?? [], url.get('lines') === 'marked');
@@ -141,6 +141,11 @@ const plants = new PlantView(growth, plantMaterials, touring ? {} : { timber: ne
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 if (LIVE && !url.has('portraits')) coarsenLeaves((plants as any).leafPools);
 paper.scene.add(plants.group);
+// ?place: the place round it drawn too (place.ts): ground, meadow, the site's trees and walls, a far tree line, sky
+if (url.has('place')) {
+  const { drawPlace } = await import('./place.ts');
+  paper.scene.add(drawPlace(paper, described, makeLeafTexture()).group);
+}
 
 // ---- the line of time --------------------------------------------------------------------------------------------
 // One line carries two things that are not measured alike. From planting on it is days, and the simulator's. Before
@@ -451,6 +456,8 @@ requestAnimationFrame(draw);
 // for stills and checks: put the picture at a moment and a view
 Object.assign(window, {
   studio: {
+    /** The sun put where it is on a day of the year at an hour (the site's latitude and bearing), shade redrawn. */
+    sun: (dayOfYear: number, hour: number) => paper.setSun(sunAt(dayOfYear, hour)),
     growth,
     plants,
     paper,
