@@ -1,0 +1,22 @@
+Collage of printed plates and old drawings, with Bower's own drawings rendered from its building model; nothing AI-generated.
+pineapple (ground): Plate: Maria Sibylla Merian, Pineapple with cockroaches, Metamorphosis insectorum Surinamensium pl. 1 (1705), Wikimedia Commons, Public domain
+owl (ground): Plate: John James Audubon, engraved by Robert Havell, Snowy Owl, The Birds of America pl. 121 (1831), Wikimedia Commons, Public domain
+b_plate_bare (ground), b_plate_grown (ground), b_stages (ground), b_crown (ground), b_bare_scrap (torn piece), b_foot_scrap (torn piece), b_arch_scrap (torn piece), b_grown_scrap (torn piece): Drawing: Bower, from its building model, Bower's own drawing
+clematis (ground), clematis_scrap (torn piece): Drawing: Billings-Kittredge Herbaria, Marsh-Billings-Rockefeller National Historical Park (photo NPS), Clematis virginiana (virgin's bower), pressed specimen (1917), Wikimedia Commons, Public domain
+hops (ground): Plate: Franz Eugen Köhler (Medizinal-Pflanzen), Humulus lupulus (hop) (1887), Wikimedia Commons, Public domain
+pitchers (ground): Plate: Ernst Haeckel, Nepenthaceae (pitcher plants), Kunstformen der Natur pl. 62 (1904), Wikimedia Commons, Public domain
+banana (ground): Plate: Maria Sibylla Merian, Banana flower and fruit, Metamorphosis insectorum Surinamensium (1705), Wikimedia Commons, Public domain
+turf (ground): Drawing: Albrecht Dürer, The Large Piece of Turf (1503), Wikimedia Commons, Public domain
+irises (ground): Plate: Basilius Besler, Irises, Hortus Eystettensis (1613), Wikimedia Commons, Public domain
+glycine (ground): Plate: Matilda Smith, lithographed by J. N. Fitch, Wistaria venusta, Curtis's Botanical Magazine pl. 8811 (1919), Wikimedia Commons, Public domain
+anemones (ground): Plate: Ernst Haeckel, Actiniae (sea anemones), Kunstformen der Natur pl. 49 (1904), Wikimedia Commons, Public domain
+sunflower (ground): Plate: Basilius Besler (Hortus Eystettensis), Large Sunflower (Flos Solis Maior) (1613 (1713 edition)), Wikimedia Commons, Public domain
+ferns (ground): Plate: Ernst Haeckel, Filicinae (ferns), Kunstformen der Natur pl. 92 (1904), Wikimedia Commons, Public domain
+birds (ground), hummingbird (torn piece): Plate: Ernst Haeckel, Trochilidae (hummingbirds), Kunstformen der Natur pl. 99 (1904), Wikimedia Commons, Public domain
+hare (torn piece): Drawing: Albrecht Dürer, Young Hare (1502), Wikimedia Commons, Public domain
+passion (torn piece): Plate: Curtis's Botanical Magazine, Passion flower (Passiflora), pl. 3503 (1836), Wikimedia Commons, Public domain
+melon (torn piece): Plate: Maria Sibylla Merian, Climbing melon vine with moth, Metamorphosis insectorum Surinamensium pl. 15 (1705), Wikimedia Commons, Public domain
+ivy (torn piece): Plate: Walter Müller (Thomé's Flora von Deutschland), Hedera helix (ivy) (1888), Wikimedia Commons, Public domain
+berries (torn piece): Drawing: Leonardo da Vinci, A sprig of blackberry (wild berries) (c. 1505-10), Wikimedia Commons, Public domain
+grape (torn piece): Drawing: Billings-Kittredge Herbaria, Marsh-Billings-Rockefeller National Historical Park (photo NPS), Vitis vulpina (frost grape), pressed specimen (1910), Wikimedia Commons, Public domain
+morphos (torn piece): Plate: Maria Sibylla Merian, Pomegranate with morpho butterflies, Metamorphosis insectorum Surinamensium pl. 9 (1705), Wikimedia Commons, Public domain

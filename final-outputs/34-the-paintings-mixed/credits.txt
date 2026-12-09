@@ -1,0 +1,27 @@
+Collage of paintings, real photographs, and Bower's own drawings rendered from its building model; nothing AI-generated.
+monarch-butterfly: Didier Descouens, Wikimedia Commons, CC BY-SA 3.0
+iceland-poppy: Didier Descouens, Wikimedia Commons, CC BY-SA 4.0
+morpho-butterfly: Didier Descouens, Wikimedia Commons, CC BY-SA 4.0
+comma-butterfly: Didier Descouens, Wikimedia Commons, CC BY-SA 4.0
+almond (ground), almond_b (ground): Painting: Vincent van Gogh, Almond Blossom (1890), Wikimedia Commons, Public domain
+jungle (ground): Painting: Henri Rousseau, The Equatorial Jungle (1909), Wikimedia Commons, CC0 1.0
+path (ground): Painting: Claude Monet, The Path through the Irises (1914-17), Wikimedia Commons, CC0 1.0
+irises (ground), irises_b (ground): Painting: Vincent van Gogh, Irises (1889), Wikimedia Commons, Public domain
+vale (ground): Painting: John Constable, The Vale of Dedham (1828), Wikimedia Commons, Public domain
+dream_b (ground), dream (ground): Painting: Henri Rousseau, The Dream (Le Rêve) (1910), Wikimedia Commons, Public domain
+sargent_b (ground), sargent (ground): Painting: John Singer Sargent, Carnation, Lily, Lily, Rose (1885-86), Wikimedia Commons, Public domain
+ruysch (ground): Painting: Rachel Ruysch, Flowers (c. 1700), Wikimedia Commons, Public domain
+pond (ground): Painting: Claude Monet, Pond with Water Lilies (1907), Wikimedia Commons, Public domain
+tree (ground): Painting: Caspar David Friedrich, The Lone Tree (1822), Wikimedia Commons, Public domain
+glycines (ground): Painting: Claude Monet, Wisteria (c. 1925), Wikimedia Commons, Public domain
+sunflowers_b (ground), sunflowers (ground): Painting: Gustav Klimt, Farm Garden with Sunflowers (1906), Wikimedia Commons, Public domain
+andes (ground): Painting: Frederic Edwin Church, Heart of the Andes (1859), Wikimedia Commons, Public domain
+lilies (ground): Painting: Claude Monet, Water Lilies (1922), Wikimedia Commons, Public domain
+chickens (ground): Painting: Gustav Klimt, Garden Path with Chickens (1917), Wikimedia Commons, Public domain
+trellis (ground): Painting: William Morris and Philip Webb, Trellis (wallpaper) (designed 1862), Wikimedia Commons, CC0 1.0
+farm_b (ground), farm (ground): Painting: Gustav Klimt, Farm Garden (Flower Garden) (1905-07), Wikimedia Commons, Public domain
+ivy (ground): Painting: Vincent van Gogh, Undergrowth (tree trunks in ivy) (1889), Wikimedia Commons, Public domain
+honeysuckle (ground): Painting: William Morris, Honeysuckle (c. 1900), Wikimedia Commons, CC0 1.0
+huysum (ground): Painting: Jan van Huysum, Vase of Flowers (1722), Wikimedia Commons, Public domain
+willow (ground): Painting: William Morris, Willow Bough (wallpaper) (designed 1887), Wikimedia Commons, CC0 1.0
+redon (ground): Painting: Odilon Redon, Vase of Flowers (1916), Wikimedia Commons, CC0 1.0
