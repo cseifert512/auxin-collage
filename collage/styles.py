@@ -1310,6 +1310,38 @@ def make_sheet(out=None, styles=None, crop=(1010, 560, 400, 400), frames=(0, 96,
     return out
 
 
+STUDIO_PAPER = (253, 252, 249)     # the studio's paper, #fdfcf9 (drawings-in-code/studio/src/paper.ts)
+
+
+def move_film(name, mp4=True, frames_dir=None, n_sheet=12):
+    """A camera move drawn by drawings-in-code/pipeline/moves.mjs into out/moves/<name>/frames/: the frames laid on
+    the studio's paper and encoded beside them as <name>.mp4, and a contact sheet of n_sheet frames in
+    out/moves/sheet-<name>.jpg (each labelled with its frame and second)."""
+    base = os.path.join(HERE, 'out', 'moves')
+    d = frames_dir or os.path.join(base, name, 'frames')
+    if mp4:
+        encode_mp4(d, os.path.join(base, name, name + '.mp4'), ground=STUDIO_PAPER)
+    files = sorted(f for f in os.listdir(d) if f.endswith('.png'))
+    pick = [files[int(round(i * (len(files) - 1) / (n_sheet - 1)))] for i in range(n_sheet)]
+    TW, pad = 270, 6
+    g = np.array(STUDIO_PAPER[::-1], np.float32)
+    cells = []
+    for f in pick:
+        im = cv2.imread(os.path.join(d, f), cv2.IMREAD_UNCHANGED).astype(np.float32)
+        h = int(round(im.shape[0] * TW / im.shape[1]))
+        im = cv2.resize(im, (TW, h), interpolation=cv2.INTER_AREA)
+        a = im[..., 3:] / 255 if im.shape[2] == 4 else 1
+        c = np.clip(im[..., :3] * a + g * (1 - a), 0, 255).astype(np.uint8)
+        c = cv2.copyMakeBorder(c, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(60, 60, 60))
+        cv2.putText(c, '%s  %.1f s' % (f[:4], int(f[:4]) / 30), (pad + 6, pad + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (90, 40, 40), 1, cv2.LINE_AA)
+        cells.append(c)
+    half = n_sheet // 2
+    sheet = np.vstack([np.hstack(cells[:half]), np.hstack(cells[half:])])
+    out = os.path.join(base, 'sheet-%s.jpg' % name)
+    cv2.imwrite(out, sheet, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    print(out)
+
+
 BUILDING_STYLES = ['pen', 'cyanotype', 'cutpaper', 'stipple', 'riso', 'graphite']
 
 
@@ -1369,6 +1401,10 @@ def main(argv):
     pos = [a for a in argv if not a.startswith('--')]
     if pos[0] == 'sheet':
         print(make_sheet())
+        return
+    if pos[0] == 'move':
+        for name in pos[1:]:
+            move_film(name, mp4='no-mp4' not in opts)
         return
     if pos[0] == 'building':
         for b in pos[1:]:

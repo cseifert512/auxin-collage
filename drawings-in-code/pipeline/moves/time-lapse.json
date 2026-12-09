@@ -1,0 +1,54 @@
+{
+ "frames": 360,
+ "ease": "linear",
+ "days": {
+  "from": "planted",
+  "to": "lastSummer"
+ },
+ "keys": [
+  {
+   "t": 0.0,
+   "eye": [
+    8.678,
+    2.0,
+    10.342
+   ],
+   "at": [
+    0,
+    3.1,
+    0
+   ],
+   "fov": 54
+  },
+  {
+   "t": 0.5,
+   "eye": [
+    8.833,
+    2.0,
+    9.81
+   ],
+   "at": [
+    0,
+    3.1,
+    0
+   ],
+   "fov": 54
+  },
+  {
+   "t": 1.0,
+   "eye": [
+    8.961,
+    2.0,
+    9.279
+   ],
+   "at": [
+    0,
+    3.1,
+    0
+   ],
+   "fov": 54
+  }
+ ],
+ "about": "a locked three-quarter view from the south-east while ten years of growth happen; the camera drifts 4 degrees",
+ "dayEase": "out"
+}
