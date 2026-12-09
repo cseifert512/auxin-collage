@@ -1,6 +1,7 @@
 // Grown planting -> one .glb per day, for photoreal renders of the Bower in Blender.
 //
 //   node collage/cine/export_growth.mjs [--days=136,858,1951,3415] [--growth=<growth.json>] [--out=<dir>]
+//   node collage/cine/export_growth.mjs --reveal[=3415]   one file for an animation (revealExport)
 //
 // Nothing here decides what a plant looks like on a day. The simulator's own viewer is read in place
 // (Horti-code-ture/packages/viewer/src/plant/view.ts, PlantView, the class the drawing studio draws with) and
@@ -56,6 +57,8 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/
  */
 const DEFAULT_DAYS = [136, 858, 1951, 3415];
 const days = (args.days ? args.days.split(',').map(Number) : DEFAULT_DAYS).filter(Number.isFinite);
+/** --reveal[=<lastDay>]: one file for an animation, every organ with the days it comes and goes (see revealExport). */
+const REVEAL = args.reveal === undefined ? null : Number(args.reveal) > 1 ? Number(args.reveal) : 3415;
 if (!days.length) throw new Error('--days= wants a list of day numbers, e.g. --days=136,858');
 const growthPath = resolve(args.growth ?? join(ROOT, 'drawings-in-code/scenes/six-bay-meadow-v2/runs/place-10y-reel/growth.json'));
 const outDir = resolve(args.out ?? join(ROOT, 'collage/out/cine/growth'));
@@ -247,6 +250,8 @@ function writeGlb(file, meshes, extras) {
     if (m.uv1) attributes.TEXCOORD_1 = accessor(m.uv1, 'VEC2', 2);
     if (m.uv2) attributes.TEXCOORD_2 = accessor(m.uv2, 'VEC2', 2);
     if (m.color) attributes.COLOR_0 = m.color instanceof Uint16Array ? accessor(m.color, 'VEC4', 4) : accessor(m.color, 'VEC3', 3);
+    // custom vertex attributes (glTF: names begin with an underscore); Blender's importer keeps them as attributes
+    for (const [nm, [typed, size]] of Object.entries(m.custom ?? {})) attributes[nm] = accessor(typed, { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' }[size], size);
     const indices = accessor(m.index, 'SCALAR', 1, { target: 34963 });
     json.materials.push({ name: m.name, doubleSided: !!m.doubleSided, pbrMetallicRoughness: { baseColorFactor: [...m.base, 1], metallicFactor: 0, roughnessFactor: m.roughness ?? 0.8 } });
     json.meshes.push({ name: m.name, primitives: [{ attributes, indices, material: json.materials.length - 1, mode: 4 }], extras: m.extras });
@@ -312,6 +317,356 @@ function ringsOfWood(I) {
   return stems;
 }
 
+// ---- one file for an animation ---------------------------------------------------------------------------------------
+/** Stands for "not gone by the end of the run" in the reveal file's day attributes. */
+const NEVER_DAY = 99999;
+/** Flowers in the reveal file at most, in vertices: beyond it every season is sampled alike. */
+const FLOWER_BUDGET = 600_000;
+/** In the reveal file a stretch of stem drawn as one may hold growth laid down over at most this many days. */
+const REVEAL_DAYS_PER_RING = 6;
+
+/**
+ * --reveal=<L>: everything that has been on the plants by day L, in one glb, each vertex carrying the days it comes and
+ * goes, so that an animation (Blender Geometry Nodes) can show any day d <= L from one mesh.
+ *
+ * Stems: every ring of the studio's wood (wood.ts) laid down by L, cut pieces included, and the ring after each tip (the
+ * tip runs to it, as in the studio). POSITION is the vertex on day L. On day d it is
+ *   POSITION + _AWAY * (r(d) - r(L)) + _RADIAL * (r(d) a(d) - r(L) a(L))      (_RADIAL's length is the ring scale)
+ * with a(d) = 1 if _BORN <= d < _DIED else 0, and the contract's thickening rule
+ *   r(d) = (tip + max(_RFINAL - tip, 0) * clamp((d - _BORN) / max(lastDay - _BORN, 1), 0, 1) ^ exponent) * clamp(d - _BORN, 0, 1)
+ * (tip, exponent and lastDay, the record's last day, in the sidecar). r depends on nothing but the vertex's own days.
+ * Leaves: one card per time a leaf is out (a deciduous leaf once a summer), with its days: _BORN it begins to unfold,
+ * _OPEN fully open, _TURN autumn colour begins, _TURNED full colour, _DIED gone. Flowers: _BORN (bud lengthens), _OPEN,
+ * _DIED (petals fallen).
+ */
+function revealExport({ data, view, t, wood, taxa, taxonInfo, plantById, lastDayReveal: L, tip, exp, lastDay }) {
+  const rAt = (born, fin, d) => (tip + Math.max(fin - tip, 0) * Math.pow(clamp01((d - born) / Math.max(lastDay - born, 1)), exp)) * clamp01(d - born);
+  const dayOf = (x) => (x < 0 || x >= 1e8 ? NEVER_DAY : x);
+  const meshes = [];
+  const counts = { stems: {}, leaves: {}, flowers: {} };
+
+  // ---- stems ---------------------------------------------------------------------------------------------------------
+  let stemPieces = 0, stemPiecesGone = 0;
+  for (const mesh of wood) {
+    const taxonId = mesh.name.slice('stems:'.length);
+    const g = mesh.geometry;
+    const P = g.attributes.position.array, N = g.attributes.normal.array, UV = g.attributes.uv.array;
+    const LIFE = g.attributes.aLife.array, SUP = g.attributes.aSup.array;
+    mesh.userData.stems ??= ringsOfWood(g.index.array);
+    const nv = P.length / 3;
+    // each vertex on day L, and its centre
+    const out = new Float32Array(nv * 3), cen = new Float32Array(nv * 3), rL = new Float32Array(nv);
+    for (let v = 0; v < nv; v++) {
+      const born = LIFE[4 * v], died = dayOf(LIFE[4 * v + 1]), fin = LIFE[4 * v + 2], w = SUP[4 * v + 3];
+      const a = born <= L && L <= died - 0.001 ? 1 : 0;
+      const r = rAt(born, fin, L);
+      const k = r * (w >= 0 ? w : 1) * a;
+      for (let o = 0; o < 3; o++) {
+        cen[3 * v + o] = P[3 * v + o] + SUP[4 * v + o] * r;
+        out[3 * v + o] = cen[3 * v + o] + N[3 * v + o] * k;
+      }
+      // the radius it is judged by when rings are merged: its own on L, or on the day it went
+      rL[v] = rAt(born, fin, Math.min(L, died));
+    }
+    const tri = new Grow(Uint32Array);
+    for (const { base, rs, m } of mesh.userData.stems) {
+      const at = (k) => base + k * rs;
+      const born = (k) => LIFE[4 * at(k)];
+      const died = (k) => dayOf(LIFE[4 * at(k) + 1]);
+      let last = -1;
+      for (let k = 0; k < m; k++) if (born(k) <= L) last = k;
+      if (last < 0) continue;
+      stemPieces++;
+      if (died(0) <= L) stemPiecesGone++;
+      const end = Math.min(m - 1, last + 1);
+      const plain = (k) => {
+        const w = SUP[4 * at(k) + 3];
+        return w === 1 || (w > 0 && k > 0 && k < end && rL[at(k)] < COLLAR_UNSEEN);
+      };
+      // As for a day, but a run is merged only where it was laid down within REVEAL_DAYS_PER_RING days and goes on the
+      // same day: a threshold sweeping through the days then lengthens a shoot a few days' growth at a time.
+      const kept = [0];
+      let a = 0;
+      while (a < end) {
+        let b = a + 1;
+        if (plain(a) && plain(b) && born(b) <= L && died(b) === died(a) && born(b) - born(a) <= REVEAL_DAYS_PER_RING) {
+          for (let c = b + 1; c <= end; c++) {
+            if (!plain(c) || born(c) > L || died(c) !== died(a) || born(c) - born(a) > REVEAL_DAYS_PER_RING) break;
+            const va = at(a), vc = at(c);
+            const dx = cen[3 * vc] - cen[3 * va], dy = cen[3 * vc + 1] - cen[3 * va + 1], dz = cen[3 * vc + 2] - cen[3 * va + 2];
+            const l2 = dx * dx + dy * dy + dz * dz;
+            if (l2 > 0.09) break;
+            let ok = true;
+            for (let i = a + 1; i < c && ok; i++) {
+              const vi = at(i);
+              const f = l2 > 0 ? clamp01(((cen[3 * vi] - cen[3 * va]) * dx + (cen[3 * vi + 1] - cen[3 * va + 1]) * dy + (cen[3 * vi + 2] - cen[3 * va + 2]) * dz) / l2) : 0;
+              const off = Math.hypot(cen[3 * va] + dx * f - cen[3 * vi], cen[3 * va + 1] + dy * f - cen[3 * vi + 1], cen[3 * va + 2] + dz * f - cen[3 * vi + 2]);
+              const rLine = rL[va] + (rL[vc] - rL[va]) * ((i - a) / (c - a));
+              if (off > Math.max(0.001, 0.3 * rL[vi]) || Math.abs(rL[vi] - rLine) > Math.max(0.0003, 0.12 * rL[vi])) ok = false;
+            }
+            if (!ok) break;
+            b = c;
+          }
+        }
+        kept.push(b);
+        a = b;
+      }
+      for (let q = 0; q + 1 < kept.length; q++) {
+        const r0 = at(kept[q]), r1 = at(kept[q + 1]);
+        for (let j = 0; j < rs - 1; j++) tri.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
+      }
+    }
+    const J = tri.done();
+    const remap = new Int32Array(nv).fill(-1);
+    let used = 0;
+    for (const v of J) if (remap[v] < 0) remap[v] = used++;
+    if (!used) continue;
+    const index = new Uint32Array(J.length);
+    for (let i = 0; i < J.length; i++) index[i] = remap[J[i]];
+    const position = new Float32Array(used * 3), uv = new Float32Array(used * 2), away = new Float32Array(used * 3), radial = new Float32Array(used * 3);
+    const bornA = new Float32Array(used), diedA = new Float32Array(used), finA = new Float32Array(used);
+    for (let v = 0; v < nv; v++) {
+      const j = remap[v];
+      if (j < 0) continue;
+      position.set(out.subarray(3 * v, 3 * v + 3), 3 * j);
+      uv.set(UV.subarray(2 * v, 2 * v + 2), 2 * j);
+      away[3 * j] = SUP[4 * v];
+      away[3 * j + 1] = SUP[4 * v + 1];
+      away[3 * j + 2] = SUP[4 * v + 2];
+      // _RADIAL carries the ring's scale as its length (0 a shut end, more than 1 a collar)
+      const w = SUP[4 * v + 3];
+      const sc = w >= 0 ? w : 1;
+      radial[3 * j] = N[3 * v] * sc;
+      radial[3 * j + 1] = N[3 * v + 1] * sc;
+      radial[3 * j + 2] = N[3 * v + 2] * sc;
+      bornA[j] = LIFE[4 * v];
+      diedA[j] = dayOf(LIFE[4 * v + 1]);
+      finA[j] = LIFE[4 * v + 2];
+    }
+    const look = lookFor(taxonId);
+    counts.stems[`stems.${taxonId}`] = { vertices: used, triangles: index.length / 3 };
+    meshes.push({ name: `stems.${taxonId}`, position, uv, index, custom: { _BORN: [bornA, 1], _DIED: [diedA, 1], _RFINAL: [finA, 1], _AWAY: [away, 3], _RADIAL: [radial, 3] }, base: look.wood.mature, roughness: look.wood.roughness, extras: { kind: 'stems', taxonId } });
+  }
+  log(`reveal: stems done, ${stemPieces} stem pieces (${stemPiecesGone} gone by day ${L})`);
+
+  // ---- leaves: each time a leaf is out ----------------------------------------------------------------------------------
+  const leafMeshes = new Map();
+  let intervals = 0, fallen = 0;
+  const STEP = 5;
+  for (const { asset, look, pool } of view.leafPools) {
+    const taxonId = look.taxonId;
+    const form = asset.key.split('/')[1] ?? 'leaf';
+    let m = leafMeshes.get(asset.key);
+    if (!m) leafMeshes.set(asset.key, (m = { taxonId, asset, form, pos: new Grow(), uv: new Grow(Uint16Array), uv1: new Grow(Uint16Array), col: new Grow(Uint16Array), idx: new Grow(Uint32Array), days: [new Grow(), new Grow(), new Grow(), new Grow(), new Grow()], n: 0 }));
+    const pal = asset.palette;
+    const Mx = new THREE.Matrix4();
+    const v3 = new THREE.Vector3();
+    for (const r of pool.records) {
+      const leaf = r.leaf;
+      if (leaf.bornDay > L) continue;
+      const end = Math.min(leaf.removedDay >= 0 ? leaf.removedDay : lastDay, lastDay);
+      const on = (d) => t.leafDraw(leaf, d).visible;
+      // the days it is out: sampled every few days, each change found to the day
+      const spans = [];
+      let prev = leaf.bornDay - 1, prevOn = false, cur = null;
+      for (let d = leaf.bornDay; ; d += STEP) {
+        const dd = Math.min(d, end);
+        const o = on(dd);
+        if (o !== prevOn) {
+          let lo = prev, hi = dd;
+          while (hi - lo > 1) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (on(mid) === prevOn) lo = mid;
+            else hi = mid;
+          }
+          if (o) cur = { s: hi };
+          else {
+            cur.e = hi;
+            spans.push(cur);
+            cur = null;
+          }
+          prevOn = o;
+        }
+        prev = dd;
+        if (dd >= end) break;
+      }
+      if (cur) {
+        cur.e = NEVER_DAY; // out on the record's last day
+        spans.push(cur);
+      }
+      for (const sp of spans) {
+        if (sp.s > L) continue;
+        const stop = Math.min(sp.e, lastDay + 1);
+        // first day with predicate true in [lo, hi), else NEVER_DAY (predicate rises once and stays)
+        const first = (lo, hi, pred) => {
+          if (hi <= lo || !pred(hi - 1)) return NEVER_DAY;
+          let a = lo - 1, b = hi - 1;
+          while (b - a > 1) {
+            const mid = Math.floor((a + b) / 2);
+            if (pred(mid)) b = mid;
+            else a = mid;
+          }
+          return b;
+        };
+        const opened = first(sp.s, stop, (d) => t.leafDraw(leaf, d).expansion >= 1);
+        const turn = first(Math.min(opened, stop), stop, (d) => t.leafDraw(leaf, d).colour > 0);
+        const turned = turn === NEVER_DAY ? NEVER_DAY : first(turn, stop, (d) => t.leafDraw(leaf, d).colour >= 1);
+        // the card fully open, seated on its stem as thick as it is on its last day out (or on L)
+        const seatDay = Math.min(stop - 1, L);
+        const card = cardOf(asset, r.variant);
+        const breadth = r.a[3];
+        const qx = r.a[16], qy = r.a[17], qz = r.a[18], qw = r.a[19];
+        const radius = r.stem ? t.stemRadiusM(r.stem, r.pointIndex, seatDay) : 0;
+        Mx.fromArray(r.m);
+        // a flat card here (its base and tip corners), not the bent one of a day file: a third fewer vertices in a file
+        // that holds every summer's leaves
+        const base = m.n * 4;
+        for (const k of [0, 1, 4, 5]) {
+          const [px, py, pz] = card.piv[k];
+          let rx = (card.verts[k][0] - px) * (1 + breadth), ry = card.verts[k][1] - py, rz = card.verts[k][2] - pz;
+          const cx1 = qy * rz - qz * ry + qw * rx, cy1 = qz * rx - qx * rz + qw * ry, cz1 = qx * ry - qy * rx + qw * rz;
+          rx += 2 * (qy * cz1 - qz * cy1);
+          ry += 2 * (qz * cx1 - qx * cz1);
+          rz += 2 * (qx * cy1 - qy * cx1);
+          v3.set(px + rx, py + ry, pz + rz).applyMatrix4(Mx);
+          m.pos.push(v3.x + r.outX * radius, v3.y + r.outY * radius, v3.z + r.outZ * radius);
+          m.uv.push(U16(card.uvs[k][0]), U16(1 - card.uvs[k][1]));
+        }
+        for (const i of [0, 1, 3, 0, 3, 2]) m.idx.push(base + i);
+        // its summer colour; young and autumn colours are in the sidecar, to be mixed in by the days
+        const c = mix3(pal.greenA, pal.greenB, r.rank);
+        const tone = r.c[0];
+        const dd = [sp.s, opened, turn, turned, sp.e];
+        for (let k = 0; k < 4; k++) {
+          m.col.push(U16(c[0] * tone), U16(c[1] * tone), U16(c[2] * tone), 65535);
+          m.uv1.push(U16(r.rank), U16(1));
+          for (let q = 0; q < 5; q++) m.days[q].push(dd[q]);
+        }
+        m.n++;
+        intervals++;
+        if (sp.e <= L) fallen++;
+      }
+    }
+  }
+  const leafPalettes = {};
+  for (const m of leafMeshes.values()) {
+    if (!m.n) continue;
+    const nm = m.form === 'leaf' ? `leaves.${m.taxonId}` : `leaves.${m.taxonId}.${m.form}`;
+    const [b, o, tu, td, d] = m.days.map((g) => g.done());
+    counts.leaves[nm] = m.n;
+    leafPalettes[nm] = m.asset.palette;
+    meshes.push({ name: nm, position: m.pos.done(), uv: m.uv.done(), uv1: m.uv1.done(), color: m.col.done(), index: m.idx.done(), custom: { _BORN: [b, 1], _OPEN: [o, 1], _TURN: [tu, 1], _TURNED: [td, 1], _DIED: [d, 1] }, base: mix3(m.asset.palette.greenA, m.asset.palette.greenB, 0.5), roughness: m.asset.roughness, doubleSided: true, extras: { kind: 'leaves', taxonId: m.taxonId, form: m.form } });
+  }
+  log(`reveal: leaves done, ${intervals} leaf-seasons (${fallen} fallen by day ${L})`);
+
+  // ---- flowers -------------------------------------------------------------------------------------------------------
+  const flowerGeo = new Map();
+  const geoOf = (asset, variant) => {
+    const k = `${asset.key}#${variant}`;
+    let g = flowerGeo.get(k);
+    if (!g) flowerGeo.set(k, (g = asset.make(variant, asset.lods - 1)));
+    return g;
+  };
+  let allVerts = 0;
+  for (const { asset, pool } of view.flowerPools)
+    for (const r of pool.records)
+      if (r.flower.developDay <= L) {
+        const n = geoOf(asset, r.variant).attributes.position.count;
+        allVerts += n;
+      }
+  const share = Math.min(1, FLOWER_BUDGET / Math.max(1, allVerts));
+  let flowersIn = 0, flowersAll = 0;
+  for (const { asset, pool } of view.flowerPools) {
+    const taxonId = asset.key.split('/')[0];
+    const pos = new Grow(), nor = new Grow(), col = new Grow(), idx = new Grow(Uint32Array), days = [new Grow(), new Grow(), new Grow()];
+    let nverts = 0;
+    const Mx = new THREE.Matrix4(), nm3 = new THREE.Matrix3(), v3 = new THREE.Vector3();
+    pool.records.forEach((r, n) => {
+      const f = r.flower;
+      if (f.developDay > L) return;
+      flowersAll++;
+      if (share < 1 && hash01(n, f.developDay) >= share) return;
+      flowersIn++;
+      const g = geoOf(asset, r.variant);
+      Mx.fromArray(r.m);
+      nm3.getNormalMatrix(Mx);
+      const P = g.attributes.position, Nn = g.attributes.normal, C = g.attributes.color;
+      const dd = [f.developDay, f.openDay, f.spentDay >= 0 ? f.spentDay : NEVER_DAY];
+      for (let i = 0; i < P.count; i++) {
+        v3.fromBufferAttribute(P, i).applyMatrix4(Mx);
+        pos.push(v3.x, v3.y, v3.z);
+        if (Nn) {
+          v3.fromBufferAttribute(Nn, i).applyMatrix3(nm3).normalize();
+          nor.push(v3.x, v3.y, v3.z);
+        }
+        if (C) col.push(C.getX(i) * r.c[0], C.getY(i) * r.c[1], C.getZ(i) * r.c[2]);
+        else col.push(...flowerColourOf(taxonInfo[taxonId]?.flowerDisplay));
+        for (let q = 0; q < 3; q++) days[q].push(dd[q]);
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(nverts + g.index.getX(i));
+      else for (let i = 0; i < P.count; i++) idx.push(nverts + i);
+      nverts += P.count;
+    });
+    if (!nverts) continue;
+    const form = asset.key.split('/')[1];
+    const nm = form && form !== 'flower' ? `flowers.${taxonId}.${form}` : `flowers.${taxonId}`;
+    const [b, o, d] = days.map((g) => g.done());
+    counts.flowers[nm] = { vertices: nverts };
+    meshes.push({ name: nm, position: pos.done(), normal: nor.n ? nor.done() : undefined, color: col.done(), index: idx.done(), custom: { _BORN: [b, 1], _OPEN: [o, 1], _DIED: [d, 1] }, base: flowerColourOf(taxonInfo[taxonId]?.flowerDisplay), roughness: 0.6, doubleSided: true, extras: { kind: 'flowers', taxonId } });
+  }
+  log(`reveal: flowers done, ${flowersIn} of ${flowersAll} (${share < 1 ? `sampled at ${(share * 100).toFixed(1)}%` : 'all'})`);
+
+  // ---- write ---------------------------------------------------------------------------------------------------------
+  const name = `reveal-${String(Math.round(L)).padStart(4, '0')}`;
+  const glbFile = join(outDir, `${name}.glb`);
+  const bytes = writeGlb(glbFile, meshes, { revealTo: L, start: data.start });
+  const sidecar = {
+    file: relative(ROOT, glbFile).replaceAll('\\', '/'),
+    revealTo: L,
+    start: data.start,
+    frame: 'glTF, y up: (x, z, -y) of the contract frame (x east, y north, z up, metres). Blender glTF import gives back x east, y north, z up.',
+    neverDay: NEVER_DAY,
+    thickening: { tipRadiusM: tip, exponent: exp, lastDay },
+    stems: {
+      pieces: stemPieces,
+      piecesGoneByRevealDay: stemPiecesGone,
+      position: 'POSITION is the vertex on day revealTo',
+      attributes: { _BORN: 'day the ring was laid down', _DIED: `day it was cut away (${NEVER_DAY}: never)`, _RFINAL: 'its radius on the last day of the record, m', _AWAY: 'unit direction from its support out to the stem centre (0 where unsupported)', _RADIAL: 'direction from the centre out to this vertex, its length the ring scale (1 plain, 0 a shut end, more than 1 a collar)' },
+      radius: 'r(d) = (tip + max(_RFINAL - tip, 0) * clamp((d - _BORN) / max(lastDay - _BORN, 1), 0, 1) ^ exponent) * clamp(d - _BORN, 0, 1)',
+      alive: 'a(d) = 1 if _BORN <= d < _DIED else 0',
+      positionOnDay: 'POSITION + _AWAY * (r(d) - r(L)) + _RADIAL * (r(d) * a(d) - r(L) * a(L)), L = revealTo',
+      ringsMerged: `a stretch drawn as one tube holds at most ${REVEAL_DAYS_PER_RING} days of growth, so a shoot lengthens in steps of up to that`,
+      uv0: 'bark UV as in the day files; age of the wood on day d is d - _BORN, its radius r(d)',
+      meshes: counts.stems,
+    },
+    leaves: {
+      seasons: intervals,
+      fallenByRevealDay: fallen,
+      attributes: { _BORN: 'day it begins to unfold', _OPEN: 'day it is fully open', _TURN: `day autumn colour begins (${NEVER_DAY}: not before it goes)`, _TURNED: 'day of full autumn colour', _DIED: `day it is gone (fallen, cut or shed; ${NEVER_DAY}: still on at the end of the record)` },
+      drawn: 'a flat card (4 vertices; the day files bend theirs through the middle), fully open, seated on its stem at the stem radius of its last day out (or of revealTo). Unfolded share on day d: clamp((d - _BORN) / max(_OPEN - _BORN, 1), 0, 1); the studio also narrows a leaf to a quarter of its width while it unfolds.',
+      colour: 'COLOR_0 is the summer colour (palette green times leaf tone); mix towards palette.young by (1 - unfolded) * 0.85 and towards mix(autumnA, autumnB, random^2) by clamp((d - _TURN) / max(_TURNED - _TURN, 1), 0, 1). TEXCOORD_1.x (Blender UVMap index 1, x) is the leaf random; its y is 0 here.',
+      palettes: leafPalettes,
+      meshes: counts.leaves,
+    },
+    flowers: {
+      included: flowersIn,
+      ofAll: flowersAll,
+      sampling: share < 1 ? `every season sampled alike at ${(share * 100).toFixed(1)}% (deterministic), to keep the file in bounds: multiply counts by ${(1 / share).toFixed(1)} for the record` : 'all',
+      attributes: { _BORN: 'day the bud begins to lengthen', _OPEN: 'day it opens', _DIED: `day its petals have fallen (${NEVER_DAY}: not by the end of the record)` },
+      drawn: 'the coarsest flower model, fully open',
+      meshes: counts.flowers,
+    },
+    bytes,
+  };
+  writeFileSync(join(outDir, `${name}.json`), JSON.stringify(sidecar, null, 1));
+  log(`${name}: ${(bytes / 2 ** 20).toFixed(1)} MB`);
+}
+const hash01 = (a, b) => {
+  let h = (a * 374761393 + b * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
 // =====================================================================================================================
 await takeLock();
 let exitCode = 0;
@@ -364,7 +719,8 @@ try {
   mkdirSync(outDir, { recursive: true });
   const flowerGeo = new Map();
 
-  for (const day of days) {
+  if (REVEAL !== null) revealExport({ data, view, t, wood, taxa, taxonInfo, plantById, lastDayReveal: REVEAL, tip, exp, lastDay });
+  for (const day of REVEAL !== null ? [] : days) {
     t.apply(day);
     const name = `day-${String(Math.round(day)).padStart(4, '0')}`;
     const date = t.calendar.dateOf(Math.floor(day));
