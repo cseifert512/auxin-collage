@@ -60,8 +60,11 @@ export async function startStudio(port = 5318, snapshot = null) {
     { stdio: 'ignore' },
   );
 
-  /** A page of the studio with the query given, sized as asked, and waited for until it has read its planting. */
-  async function open(query, { width, height, scale = 2 }) {
+  /**
+   * A page of the studio with the query given, sized as asked, and waited for until it has read its planting.
+   * `page` is another page of the studio than its own (glb.html, for pipeline/passes.mjs --glb).
+   */
+  async function open(query, { width, height, scale = 2, page = '' }) {
     let target;
     for (let i = 0; i < 80 && !target; i++) {
       try {
@@ -102,7 +105,7 @@ export async function startStudio(port = 5318, snapshot = null) {
     await size(width, height);
     // a plate is taken on a clear ground, to be laid on whatever page it is for
     if ('plate' in query) await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-    await send('Page.navigate', { url: `http://localhost:${port}/?${new URLSearchParams(query)}` });
+    await send('Page.navigate', { url: `http://localhost:${port}/${page}?${new URLSearchParams(query)}` });
     let ready = false;
     for (let i = 0; i < 1200 && !ready; i++) {
       await sleep(500);

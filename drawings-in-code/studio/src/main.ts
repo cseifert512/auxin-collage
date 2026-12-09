@@ -569,6 +569,24 @@ Object.assign(window, {
     },
   },
 });
+// ?passes: the picture can also be taken apart, for styling it elsewhere (passes.ts, pipeline/passes.mjs). Without
+// it nothing here is loaded and no material is touched.
+if (url.has('passes')) {
+  const { makePasses } = await import('./passes.ts');
+  const within = (o: THREE.Object3D | null, group: THREE.Object3D): boolean => (o ? o === group || within(o.parent, group) : false);
+  const HORTI: Record<string, 'stem' | 'leaf' | 'flower' | 'fruit' | 'appendage' | 'band' | 'litter'> = { wood: 'stem', leaf: 'leaf', flower: 'flower', fruit: 'fruit', appendage: 'appendage', band: 'band', litter: 'litter' };
+  const passes = makePasses(paper.renderer, paper.scene, (o, m) => {
+    if (m === timber.ink) return 'line';
+    if (o === steel) return 'cable';
+    if (within(o, timber.group)) return 'timber';
+    const key = m.customProgramCacheKey();
+    if (key.startsWith('horti3-')) return HORTI[key.split('-')[1]!] ?? 'other';
+    return 'other';
+  });
+  Object.assign((window as unknown as { studio: object }).studio, {
+    passes: { take: (name: 'id' | 'depth' | 'normal' | 'shade' | 'lines', lineScale?: number) => passes.take(name, paper.camera(), lineScale), legend: passes.legend },
+  });
+}
 // a turn through the forms: the same sheet, with the timber moved and this planting carried on it (tour.ts)
 if (touring) {
   const tour = await touring.startTour({ url, paper, timber, growth, materials: plantMaterials, plants, stand: view('exterior'), planted });
