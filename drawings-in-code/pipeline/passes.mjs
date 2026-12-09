@@ -7,6 +7,8 @@
 //        [--timber=wood|bare|ink] [--passes=beauty,id,depth,normal,shade,lines] [--line-scale=2] --out=<folder>
 // Any building as a .glb (in this repository), drawn under the studio's light with its own materials:
 //   node pipeline/passes.mjs --glb=<file.glb> --eye=x,y,z --at=x,y,z [--fov=34] [--size=2400x1600] --out=<folder>
+//        [--shift=x,y]  a Blender lens shift (fractions of the larger side), for a level camera on a tall building
+//        [--hide=<node>,...]  nodes left out, such as the plants, to draw a building bare
 //
 // Writes <out>/<pass>/NNNN.png for each pass and frame (a .glb is one frame, 0000), and passes.json saying what
 // was drawn, how to read each pass, and what each category and material number in the id pass is.
@@ -46,7 +48,7 @@ const studio = await startStudio(PORT, glb ? null : snapshot);
 try {
   const stroke = options.stroke ? { stroke: options.stroke } : {};
   const query = glb
-    ? { plate: '', ground: '0', glb: glb.replaceAll('\\', '/'), eye: options.eye, at: options.at, fov: options.fov ?? '34', ...stroke }
+    ? { plate: '', ground: '0', glb: glb.replaceAll('\\', '/'), eye: options.eye, at: options.at, fov: options.fov ?? '34', ...stroke, ...(options.shift ? { shift: options.shift } : {}), ...(options.hide ? { hide: options.hide } : {}) }
     : { plate: '', passes: '', ground: '0', run: options.run, timber: options.timber ?? 'wood', eye: options.eye, at: options.at, fov: options.fov ?? '34', build: '1', ...stroke };
   const page = await studio.open(query, { width: width / SCALE, height: height / SCALE, scale: SCALE, page: glb ? 'glb.html' : '' });
   const size = await page.js('[window.studio.paper.renderer.domElement.width, window.studio.paper.renderer.domElement.height]');

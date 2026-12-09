@@ -27,12 +27,25 @@ paper.resize();
 
 const gltf = await new GLTFLoader().loadAsync(file.startsWith('/') || file.includes('://') ? file : `/@fs/${file}`);
 gltf.scene.updateMatrixWorld(true);
+// ?hide=<node>,<node>: leave those nodes out (a building's plants, to draw it bare)
+for (const name of (url.get('hide') ?? '').split(',').filter(Boolean)) {
+  const node = gltf.scene.getObjectByName(name);
+  if (!node) throw new Error(`?hide=${name}: the .glb has no node of that name`);
+  node.visible = false;
+}
 const edges: number[] = [];
 const v = new THREE.Vector3();
 gltf.scene.traverse((o) => {
   const mesh = o as THREE.Mesh;
   if (!mesh.isMesh) return;
+  let shown = true;
+  mesh.traverseAncestors((a) => (shown &&= a.visible));
+  if (!shown || !mesh.visible) return;
   mesh.castShadow = mesh.receiveShadow = true;
+  // plants are not drawn in line: their leaves would be a scribble of creases
+  let leafy = false;
+  mesh.traverseAncestors((a) => (leafy ||= /leaf|leaves|foliage|plant/i.test(a.name)));
+  if (leafy || /leaf|leaves|foliage|plant/i.test(`${mesh.name} ${(mesh.material as THREE.Material).name}`)) return;
   const creases = new THREE.EdgesGeometry(mesh.geometry, 28);
   const p = creases.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
@@ -49,6 +62,16 @@ paper.scene.add(gltf.scene, lines);
 paper.frame(new THREE.Box3().setFromObject(gltf.scene));
 paper.setView('approach');
 paper.fix(three('eye'), three('at'), Number(url.get('fov') ?? 34));
+// ?shift=x,y: a lens shift as Blender gives it (fractions of the picture's larger side), so a level camera keeps
+// verticals upright and still frames a tall building, matching a Blender render pixel for pixel
+const shift = (url.get('shift') ?? '').split(',').map(Number);
+if (shift.length === 2 && shift.every(Number.isFinite)) {
+  const camera = paper.camera() as THREE.PerspectiveCamera;
+  const size = paper.renderer.getSize(new THREE.Vector2());
+  const big = Math.max(size.x, size.y);
+  camera.setViewOffset(size.x, size.y, shift[0]! * big, -shift[1]! * big, size.x, size.y);
+  camera.updateProjectionMatrix();
+}
 
 const named: [RegExp, Category][] = [
   [/leaf|leaves|foliage|ivy|plant|green|moss|hedge/i, 'leaf'],

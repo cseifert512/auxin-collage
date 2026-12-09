@@ -41,6 +41,7 @@ class Frame:
 
     def __init__(self, folder, name, legend=None):
         rd = lambda k: cv2.imread(os.path.join(folder, k, name), cv2.IMREAD_UNCHANGED)
+        self.names = list((legend or {}).get('materials', []))
         b = rd('beauty')
         self.H, self.W = b.shape[:2]
         self.rgb = b[..., 2::-1].astype(np.float32) / 255           # RGB, straight
@@ -79,9 +80,20 @@ class Frame:
     def bloom(self):
         return self.mask('flower', 'fruit')
 
+    def named(self, pattern):
+        """Pixels whose material's name (passes.json legend) matches a pattern: glass, faces, ..."""
+        import re
+        ids = [i for i, n in enumerate(self.names) if re.search(pattern, n, re.I)]
+        return np.isin(self.mat, ids) & (self.cat > 0) if ids else np.zeros((self.H, self.W), bool)
+
+    @property
+    def glass(self):
+        return self.named('glass')
+
     @property
     def wood(self):
-        return self.mask('timber', 'line', 'band')
+        # a building's own surfaces that are not plants ('other': its faces, glass) are drawn as its structure is
+        return self.mask('timber', 'line', 'band', 'other')
 
 
 def load_passes(folder):
@@ -382,7 +394,7 @@ def _fbm(px, py):
 try:   # the same splatting compiled, about ten times quicker; numpy below is the fallback and the reference
     from numba import njit
 
-    @njit(cache=True)
+    @njit(cache=False)
     def _splat(H, W, cx, cy, size, va, col):
         lg = np.zeros(H * W)
         sa = np.zeros(H * W)
@@ -608,7 +620,7 @@ def tone(fr):
 
 def scale_of(fr):
     """Marks are sized for 2400 px across; a 4800 frame gets them twice as big, so its close-ups match its wides."""
-    return fr.W / 2400.0
+    return max(fr.W, fr.H) / 2400.0
 
 
 def depth_weight(fr):
@@ -742,9 +754,16 @@ def style_cyanotype(fr, sheet=True):
     unexposed = white[None, None, :] * (1 - 0.04 * smooth(-fib, 0.5, 2.5))[..., None]
     rgb = blue * (1 - blk[..., None]) + unexposed * blk[..., None]
     coat = coating(H, W)
+    if not sheet:
+        # a cut-out: the coated paper torn round the object, a brushed margin wide
+        margin = obj_mask(fr, int(40 * k))
+        rag = 14 * k * field(H, W, 60 * k, 77) + 6 * k * field(H, W, 8 * k, 78)
+        dist = cv2.distanceTransform((margin < 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+        coat = smooth(-dist + rag + 4 * k, -1.5 * k, 1.5 * k) * margin + smooth(-dist + rag, -1.5 * k, 1.5 * k) * (1 - margin)
+        coat = np.maximum(coat, margin)
     paper = paper_sheet(H, W, (0.94, 0.93, 0.89), 6)
     rgb = rgb * coat[..., None] + paper * (1 - coat[..., None])
-    return np.dstack([rgb, np.ones((H, W), np.float32)])
+    return np.dstack([rgb, np.ones((H, W), np.float32) if sheet else coat])
 
 
 # ---- 3. engraving ---------------------------------------------------------------------------------------------
@@ -888,8 +907,8 @@ def style_woodblock(fr, sheet=True):
     bloom = fr.bloom.astype(np.float32) * A
     lit_t = clean_shapes(wood * (T > 0.55), 1.0 * k)
     all_t = clean_shapes(wood, 0.8 * k)
-    blocks.append((all_t, hexrgb('#d9b37a'), (2, -1), 1))           # timber, its yellow ochre
-    blocks.append((all_t * (1 - lit_t) * smooth(1 - T, 0.35, 0.5), hexrgb('#a97a4e'), (2, -1), 2))  # its shade, a second block
+    blocks.append((all_t, hexrgb('#e6cfa2'), (2, -1), 1))           # timber, its yellow ochre
+    blocks.append((all_t * (1 - lit_t) * smooth(1 - T, 0.35, 0.5) * 0.75, hexrgb('#b39472'), (2, -1), 2))  # its shade, a second block
     # foliage massed as the printmakers did: a light green over all of it, two darker greens over its shade
     mass = clean_shapes(leafy, 2.2 * k, 0.4)
     blocks.append((mass, hexrgb('#9fb36a'), (-2, 1), 3))
@@ -918,7 +937,10 @@ def style_woodblock(fr, sheet=True):
     M = M * (1 - sky[..., None] * (1 - np.array(hexrgb('#7f9fbf'), np.float32)))
     # the keyline: sumi, carved, of even weight with the slight wobble of a knife
     sil = np.zeros((H, W), np.float32)
-    for m in (all_t, clean_shapes(leafy, 5 * k, 0.3)):
+    outer = (clean_shapes(leafy, 5 * k, 0.3) > 0.5).astype(np.uint8)
+    n_, lab_, st_, _ = cv2.connectedComponentsWithStats(outer, connectivity=8)
+    outer = np.isin(lab_, [i for i in range(1, n_) if st_[i, cv2.CC_STAT_AREA] >= 900 * k * k]).astype(np.float32)
+    for m in (all_t, outer):
         e = cv2.morphologyEx((m > 0.5).astype(np.uint8), cv2.MORPH_GRADIENT, None).astype(np.float32)
         sil = np.maximum(sil, e)
     key = ink_from_edges(warp(sil, H, W, 1.0 * k, 50 * k, 410) > 0.3, 1.6 * k)
@@ -1112,6 +1134,9 @@ def style_cutpaper(fr, sheet=False):
     allw = clean_shapes(wood, 0.8 * k)
     pieces.append((allw * (1 - lit), hexrgb('#9c6b43'), 801))
     pieces.append((allw * lit, hexrgb('#c99a64'), 802))
+    gl = fr.glass
+    if gl.any():
+        pieces.append((clean_shapes(gl.astype(np.float32) * A, 0.8 * k) * (1 - lit * 0), hexrgb('#aebfc4'), 807))
     stem = clean_shapes(fr.mask('stem').astype(np.float32) * A, 0.7 * k)
     pieces.append((stem, hexrgb('#6b4a35'), 803))
     leafy = fr.leafy.astype(np.float32) * A
@@ -1184,7 +1209,7 @@ SHEETS = {'cyanotype': True, 'engraving': True, 'woodblock': False, 'riso': Fals
 KEY_FRAMES = [0, 51, 96, 122, 141, 150]
 
 
-def run_style(passes, style, frames=None, out=None, sheet=None, t_per_frame=1 / 30):
+def run_style(passes, style, frames=None, out=None, sheet=None, t_per_frame=1 / 30, partial_meta=False):
     """Style frames of a passes folder into <out>/frames/NNNN.png; meta.json beside them once every frame is there."""
     meta = load_passes(passes)
     names = [f['file'] for f in meta['frames']]
@@ -1204,9 +1229,17 @@ def run_style(passes, style, frames=None, out=None, sheet=None, t_per_frame=1 / 
         print('  %s %s %.1f s' % (style, n, time.time() - t0), flush=True)
     have = sorted(f for f in os.listdir(os.path.join(out, 'frames')) if f.endswith('.png'))
     full = len(meta['frames'])
+    if len(have) < full and partial_meta:
+        H, W = meta['height'], meta['width']
+        json.dump({'frames': full, 'frame_count': full, 'complete': False, 'partial': [int(f[:4]) for f in have],
+                   'width': W, 'height': H, 'scale': max(W, H) / 2400.0,
+                   'background': 'alpha (%s)' % ('its own sheet of paper, opaque' if sheet else 'marks on a clear ground'),
+                   'style': style, 'made_from': os.path.relpath(passes, HERE).replace(os.sep, '/'),
+                   'frames_note': 'only the frames listed in "partial" exist; a reel must hold on those (film "holds")'},
+                  open(os.path.join(out, 'meta.json'), 'w'), indent=1)
     if len(have) == full:
         H, W = meta['height'], meta['width']
-        json.dump({'frames': full, 'frame_count': full, 'width': W, 'height': H, 'scale': W / 2400.0,
+        json.dump({'frames': full, 'frame_count': full, 'width': W, 'height': H, 'scale': max(W, H) / 2400.0,
                    'background': 'alpha (%s)' % ('its own sheet of paper, opaque' if sheet else 'marks on a clear ground'),
                    'style': style, 'made_from': os.path.relpath(passes, HERE).replace(os.sep, '/'),
                    'frames_note': 'registered pixel for pixel to the passes\' beauty frames; frames/frames.json of the source set gives days'},
@@ -1273,6 +1306,54 @@ def make_sheet(out=None, styles=None, crop=(1010, 560, 400, 400), frames=(0, 96,
     return out
 
 
+BUILDING_STYLES = ['pen', 'cyanotype', 'cutpaper', 'stipple', 'riso', 'graphite']
+
+
+def style_building(b, view='portrait'):
+    """A street building's passes, with plants and without, in the keeper styles, as registered RGBA cut-outs:
+    out/buildings/<b>/styled/<style>.png and <style>-bare.png."""
+    out = os.path.join(HERE, 'out', 'buildings', b, 'styled')
+    os.makedirs(out, exist_ok=True)
+    for suffix in ('', '-bare'):
+        d = os.path.join(HERE, 'out', 'passes', '%s-%s%s' % (b, view, suffix))
+        meta = load_passes(d)
+        for s in BUILDING_STYLES:
+            import time
+            t0 = time.time()
+            fr = Frame(d, '0000.png', meta['legend'])
+            fr.camera = meta['camera']
+            rgba = STYLES[s](fr, sheet=False)
+            save_rgba(os.path.join(out, s + suffix + '.png'), rgba)
+            print('  %s %s%s %.1f s' % (b, s, suffix, time.time() - t0), flush=True)
+
+
+def building_sheet(buildings=('clt-block', 'banyan'), view='portrait'):
+    """One row a building and a state (with plants, bare): the Blender render, then each style."""
+    base = os.path.join(HERE, 'out', 'buildings')
+    TW, pad, lab = 300, 10, 28
+    rows = []
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    for b in buildings:
+        for suffix in ('', '-bare'):
+            cells = [(os.path.join(base, b, '%s-%s%s.png' % (b, view, suffix)), 'Blender render')]
+            cells += [(os.path.join(base, b, 'styled', s + suffix + '.png'), s) for s in BUILDING_STYLES]
+            ims = []
+            for p, name in cells:
+                r = _thumb(p, TW)
+                ims.append((r[1] if r else np.full((533, TW, 3), 200, np.float32), name))
+            hh = max(i.shape[0] for i, _ in ims)
+            row = np.full((hh + lab, len(ims) * (TW + pad) + pad, 3), 250, np.uint8)
+            for j, (im, name) in enumerate(ims):
+                x = pad + j * (TW + pad)
+                row[lab:lab + im.shape[0], x:x + TW] = np.clip(im, 0, 255).astype(np.uint8)
+                cv2.putText(row, name, (x, 20), font, 0.55, (40, 40, 40), 1, cv2.LINE_AA)
+            cv2.putText(row, '%s %s' % (b, 'bare' if suffix else 'with plants'), (pad, hh + lab - 8), font, 0.6, (120, 40, 40), 1, cv2.LINE_AA)
+            rows.append(row)
+    out = os.path.join(base, 'styled-sheet.jpg')
+    cv2.imwrite(out, np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 90])
+    print(out)
+
+
 def main(argv):
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
@@ -1282,6 +1363,11 @@ def main(argv):
     if pos[0] == 'sheet':
         print(make_sheet())
         return
+    if pos[0] == 'building':
+        for b in pos[1:]:
+            style_building(b)
+        building_sheet()
+        return
     if pos[0] == 'reveal':
         reveal_tests()
         return
@@ -1289,7 +1375,7 @@ def main(argv):
     frames = None if opts.get('all') else ([int(x) for x in opts['frames'].split(',')] if 'frames' in opts else KEY_FRAMES)
     for s in (STYLES if style == 'all' else style.split(',')):
         run_style(passes, s, frames, opts.get('out') if style != 'all' and ',' not in style else None,
-                  sheet=None if 'sheet' not in opts else True)
+                  sheet=None if 'sheet' not in opts else True, partial_meta='partial-meta' in opts)
 
 
 if __name__ == '__main__':
