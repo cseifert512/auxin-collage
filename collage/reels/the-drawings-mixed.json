@@ -1,0 +1,414 @@
+{
+ "view": "garden",
+ "song": "music/secret garden - echo angel.mp3",
+ "song_start_beat": 64,
+ "beats": 16,
+ "loop_audio": true,
+ "encode": {
+  "crf": 21,
+  "maxrate": "13M",
+  "bufsize": "26M"
+ },
+ "encode_x3": {
+  "crf": 23,
+  "maxrate": "8.5M",
+  "bufsize": "17M"
+ },
+ "frame": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "master": 2,
+ "paper": [
+  236,
+  233,
+  226
+ ],
+ "seed": 4,
+ "boil": 0,
+ "boil_every": 4,
+ "bower": {
+  "building": "bldg-patches",
+  "bower_width": 0.88,
+  "centre": [
+   0.48,
+   0.5
+  ]
+ },
+ "poster_beat": 11.5,
+ "grounds": {
+  "clouds": {
+   "photo": "draw-constable-cloud-study-a",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "clematis_c": {
+   "photo": "draw-herbarium-virgins-bower",
+   "focus": [
+    0.45,
+    0.28
+   ],
+   "scale": 1.6,
+   "turn": -0.5
+  },
+  "ash": {
+   "photo": "draw-constable-ash-tree",
+   "focus": [
+    0.45,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "sycamore": {
+   "photo": "draw-ruskin-budding-sycamore",
+   "focus": [
+    0.55,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  },
+  "turf": {
+   "photo": "draw-durer-great-piece-of-turf",
+   "focus": [
+    0.5,
+    0.66
+   ],
+   "scale": 1.5,
+   "turn": 0.4
+  },
+  "grape": {
+   "photo": "draw-herbarium-frost-grape",
+   "focus": [
+    0.62,
+    0.55
+   ],
+   "scale": 1.5,
+   "turn": -0.5
+  },
+  "clouds_b": {
+   "photo": "draw-constable-cloud-study-b",
+   "focus": [
+    0.4,
+    0.4
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "berries": {
+   "photo": "draw-leonardo-wild-berries",
+   "focus": [
+    0.5,
+    0.4
+   ],
+   "scale": 1.1,
+   "turn": -0.4
+  },
+  "fern": {
+   "photo": "draw-herbarium-interrupted-fern",
+   "focus": [
+    0.5,
+    0.4
+   ],
+   "scale": 1.3,
+   "turn": 0.4
+  },
+  "leaves": {
+   "photo": "draw-ruskin-studies-of-leaves",
+   "focus": [
+    0.62,
+    0.45
+   ],
+   "scale": 1.6,
+   "turn": -0.5
+  },
+  "fern_c": {
+   "photo": "draw-herbarium-cinnamon-fern",
+   "focus": [
+    0.6,
+    0.35
+   ],
+   "scale": 1.6,
+   "turn": 0.5
+  },
+  "tulips": {
+   "photo": "plate-besler-tulips",
+   "focus": [
+    0.5,
+    0.3
+   ],
+   "scale": 1.1,
+   "turn": -0.4
+  },
+  "clouds_c": {
+   "photo": "draw-constable-cloud-study-a",
+   "focus": [
+    0.25,
+    0.35
+   ],
+   "scale": 1.3,
+   "turn": 0.4
+  },
+  "clematis": {
+   "photo": "draw-herbarium-virgins-bower",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": -0.5
+  },
+  "b_page_bare": {
+   "photo": "bower-drawn/graphite-page-bare.jpg",
+   "fit": "width",
+   "width": 0.92,
+   "at": [
+    0.5,
+    0.5
+   ]
+  },
+  "b_foot": {
+   "photo": "bower-drawn/graphite-detail-foot-bare.jpg",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  },
+  "b_page_grown": {
+   "photo": "bower-drawn/graphite-page-grown.jpg",
+   "fit": "width",
+   "width": 0.9,
+   "at": [
+    0.49,
+    0.5
+   ]
+  },
+  "b_crown": {
+   "photo": "bower-drawn/graphite-detail-crown.jpg",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  }
+ },
+ "pieces": [
+  {
+   "id": "b_bare_scrap",
+   "photo": "bower-drawn/graphite-page-bare.jpg",
+   "crop": [
+    0.05,
+    0.22,
+    0.95,
+    0.66
+   ],
+   "at": [
+    0.68,
+    0.8
+   ],
+   "width": 0.44,
+   "turn": 4,
+   "tear": 6,
+   "layer": "front"
+  },
+  {
+   "id": "b_mid_scrap",
+   "photo": "bower-drawn/graphite-page-mid.jpg",
+   "crop": [
+    0.05,
+    0.22,
+    0.95,
+    0.66
+   ],
+   "at": [
+    0.32,
+    0.24
+   ],
+   "width": 0.46,
+   "turn": -5,
+   "tear": 6,
+   "layer": "front"
+  },
+  {
+   "id": "b_arch_scrap",
+   "photo": "bower-drawn/graphite-detail-arch.jpg",
+   "crop": [
+    0.0,
+    0.1,
+    1.0,
+    0.7
+   ],
+   "at": [
+    0.82,
+    0.3
+   ],
+   "width": 0.3,
+   "turn": 6,
+   "layer": "front"
+  }
+ ],
+ "plants": [
+  {
+   "id": "feather",
+   "asset": "white-feather",
+   "at": [
+    0.7,
+    0.86
+   ],
+   "height": 0.09,
+   "anchor": "centre",
+   "turn": -14,
+   "layer": "front"
+  }
+ ],
+ "figures": {
+  "g_end": {
+   "image": "photos/bower-drawn/graphite-cut-grown.png",
+   "width": 0.66,
+   "centre": [
+    0.48,
+    0.48
+   ],
+   "margin": 6,
+   "close": 3,
+   "holes": "keep"
+  }
+ },
+ "cards": [
+  {
+   "id": "bower",
+   "image": "brand/bower-wordmark-tagline.png",
+   "at": [
+    0.49,
+    0.75
+   ],
+   "width": 0.62,
+   "margin": 7,
+   "fill": "ink"
+  }
+ ],
+ "landing": [
+  {
+   "frames": 2,
+   "offset": [
+    -10,
+    -14
+   ],
+   "turn": 3
+  },
+  {
+   "frames": 2,
+   "offset": [
+    3,
+    2
+   ],
+   "turn": -1
+  }
+ ],
+ "events": [
+  {
+   "beat": 1,
+   "ground": "clematis_c",
+   "bower": "none"
+  },
+  {
+   "beat": 2,
+   "ground": "clouds"
+  },
+  {
+   "beat": 2,
+   "land": "b_bare_scrap"
+  },
+  {
+   "beat": 3,
+   "ground": "ash",
+   "clear": [
+    "b_bare_scrap"
+   ]
+  },
+  {
+   "beat": 4,
+   "ground": "b_page_bare"
+  },
+  {
+   "beat": 5,
+   "ground": "turf"
+  },
+  {
+   "beat": 5.5,
+   "land": "feather"
+  },
+  {
+   "beat": 6,
+   "ground": "grape"
+  },
+  {
+   "beat": 7,
+   "ground": "b_foot"
+  },
+  {
+   "beat": 8,
+   "ground": "berries",
+   "clear": [
+    "feather"
+   ]
+  },
+  {
+   "beat": 9,
+   "ground": "clouds_b"
+  },
+  {
+   "beat": 9,
+   "land": "b_mid_scrap"
+  },
+  {
+   "beat": 10,
+   "ground": "fern",
+   "clear": [
+    "b_mid_scrap"
+   ]
+  },
+  {
+   "beat": 11,
+   "ground": "b_page_grown"
+  },
+  {
+   "beat": 12,
+   "ground": "leaves"
+  },
+  {
+   "beat": 12.5,
+   "land": "b_arch_scrap"
+  },
+  {
+   "beat": 13,
+   "ground": "b_crown",
+   "clear": [
+    "b_arch_scrap"
+   ]
+  },
+  {
+   "beat": 14,
+   "ground": "tulips"
+  },
+  {
+   "beat": 15,
+   "ground": "paper",
+   "figure": "g_end",
+   "bower": "hero"
+  },
+  {
+   "beat": 15.5,
+   "land": "bower"
+  }
+ ]
+}

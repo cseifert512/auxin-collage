@@ -1,0 +1,758 @@
+{
+ "view": "garden",
+ "song": "music/secret garden - echo angel.mp3",
+ "song_start_beat": 64,
+ "frame": [
+  1080,
+  1920
+ ],
+ "fps": 30,
+ "master": 2,
+ "paper": [
+  236,
+  233,
+  226
+ ],
+ "seed": 4,
+ "boil": 0,
+ "boil_every": 4,
+ "bower": {
+  "building": "bldg-patches",
+  "bower_width": 0.9,
+  "centre": [
+   0.48,
+   0.5
+  ]
+ },
+ "beats": 32,
+ "loop_audio": true,
+ "encode": {
+  "crf": 21,
+  "maxrate": "13M",
+  "bufsize": "26M"
+ },
+ "encode_x3": {
+  "crf": 23,
+  "maxrate": "8.5M",
+  "bufsize": "17M"
+ },
+ "poster_beat": 20.5,
+ "grounds": {
+  "irises": {
+   "photo": "paint-vangogh-irises",
+   "focus": [
+    0.3,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "redon": {
+   "photo": "paint-redon-vase-of-flowers",
+   "focus": [
+    0.5,
+    0.4
+   ],
+   "scale": 1.05,
+   "turn": -0.5
+  },
+  "dream": {
+   "photo": "paint-rousseau-the-dream",
+   "focus": [
+    0.62,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "almond": {
+   "photo": "paint-vangogh-almond-blossom",
+   "focus": [
+    0.45,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  },
+  "farm": {
+   "photo": "paint-klimt-farm-garden.jpg",
+   "focus": [
+    0.55,
+    0.5
+   ],
+   "scale": 1.05,
+   "turn": 0.4
+  },
+  "glycines": {
+   "photo": "paint-monet-glycines",
+   "focus": [
+    0.35,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": -0.5
+  },
+  "path": {
+   "photo": "paint-monet-path-through-irises",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.05,
+   "turn": 0.5
+  },
+  "sargent": {
+   "photo": "paint-sargent-carnation-lily-rose",
+   "focus": [
+    0.45,
+    0.45
+   ],
+   "scale": 1.05,
+   "turn": -0.4
+  },
+  "willow": {
+   "photo": "paint-morris-willow-bough",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "ruysch": {
+   "photo": "paint-ruysch-flowers",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "scale": 1.2,
+   "turn": -0.5
+  },
+  "sunflowers": {
+   "photo": "paint-klimt-farm-garden-sunflowers",
+   "focus": [
+    0.62,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": 0.5
+  },
+  "pond": {
+   "photo": "paint-monet-pond-water-lilies-1907",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "scale": 1.1,
+   "turn": -0.4
+  },
+  "honeysuckle": {
+   "photo": "paint-morris-honeysuckle",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "ivy": {
+   "photo": "paint-vangogh-undergrowth-ivy",
+   "focus": [
+    0.4,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": -0.5
+  },
+  "lilies": {
+   "photo": "paint-monet-water-lilies-1922",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "scale": 1.1,
+   "turn": 0.5
+  },
+  "huysum": {
+   "photo": "paint-vanhuysum-vase-of-flowers",
+   "focus": [
+    0.5,
+    0.42
+   ],
+   "scale": 1.15,
+   "turn": -0.4
+  },
+  "chickens": {
+   "photo": "paint-klimt-garden-path-chickens",
+   "focus": [
+    0.45,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "jungle": {
+   "photo": "paint-rousseau-equatorial-jungle",
+   "focus": [
+    0.55,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": -0.5
+  },
+  "redon_b": {
+   "photo": "paint-redon-vase-of-flowers",
+   "focus": [
+    0.48,
+    0.3
+   ],
+   "scale": 1.8,
+   "turn": 0.5
+  },
+  "tree": {
+   "photo": "paint-friedrich-lone-tree",
+   "focus": [
+    0.52,
+    0.45
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  },
+  "farm_b": {
+   "photo": "paint-klimt-farm-garden.jpg",
+   "focus": [
+    0.72,
+    0.62
+   ],
+   "scale": 2.0,
+   "turn": 0.4
+  },
+  "almond_b": {
+   "photo": "paint-vangogh-almond-blossom",
+   "focus": [
+    0.3,
+    0.3
+   ],
+   "scale": 1.8,
+   "turn": -0.5
+  },
+  "sargent_b": {
+   "photo": "paint-sargent-carnation-lily-rose",
+   "focus": [
+    0.2,
+    0.4
+   ],
+   "scale": 1.9,
+   "turn": 0.5
+  },
+  "irises_b": {
+   "photo": "paint-vangogh-irises",
+   "focus": [
+    0.62,
+    0.7
+   ],
+   "scale": 1.8,
+   "turn": -0.4
+  },
+  "sunflowers_b": {
+   "photo": "paint-klimt-farm-garden-sunflowers",
+   "focus": [
+    0.7,
+    0.22
+   ],
+   "scale": 2.0,
+   "turn": 0.4
+  },
+  "dream_b": {
+   "photo": "paint-rousseau-the-dream",
+   "focus": [
+    0.68,
+    0.55
+   ],
+   "scale": 1.8,
+   "turn": -0.5
+  },
+  "trellis": {
+   "photo": "paint-morris-trellis",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "vale": {
+   "photo": "paint-constable-vale-of-dedham",
+   "focus": [
+    0.35,
+    0.55
+   ],
+   "scale": 1.0,
+   "turn": 0.4
+  },
+  "andes": {
+   "photo": "paint-church-heart-of-the-andes",
+   "focus": [
+    0.62,
+    0.55
+   ],
+   "scale": 1.0,
+   "turn": -0.4
+  }
+ },
+ "figures": {
+  "w_dream": {
+   "image": "out/bldg-patches.png",
+   "width": 0.46,
+   "centre": [
+    0.27,
+    0.83
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "t_farm": {
+   "image": "out/growth/six-bay-meadow-v2-rising/frames/0000.png",
+   "width": 0.34,
+   "centre": [
+    0.67,
+    0.75
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "h_wist": {
+   "image": "out/bldg-patches.png",
+   "width": 0.6,
+   "centre": [
+    0.52,
+    0.89
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "w_willow": {
+   "image": "out/bldg-patches.png",
+   "width": 0.98,
+   "centre": [
+    0.1,
+    0.44
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "t_sun": {
+   "image": "out/growth/six-bay-meadow-v2-rising/frames/0051.png",
+   "width": 0.3,
+   "centre": [
+    0.72,
+    0.6
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "w_ivy": {
+   "image": "out/bldg-patches.png",
+   "width": 0.5,
+   "centre": [
+    0.7,
+    0.27
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "t_path": {
+   "image": "out/growth/six-bay-meadow-v2-rising/frames/0096.png",
+   "width": 0.32,
+   "centre": [
+    0.5,
+    0.71
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "h_big": {
+   "image": "out/bldg-patches.png",
+   "width": 1.75,
+   "centre": [
+    0.66,
+    0.5
+   ],
+   "margin": 7,
+   "close": 3,
+   "holes": "keep"
+  },
+  "t_tree": {
+   "image": "out/growth/six-bay-meadow-v2-rising/frames/0150.png",
+   "width": 0.24,
+   "centre": [
+    0.3,
+    0.8
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "w_almond": {
+   "image": "out/bldg-patches.png",
+   "width": 0.64,
+   "centre": [
+    0.8,
+    0.73
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "h_high": {
+   "image": "out/bldg-patches.png",
+   "width": 0.4,
+   "centre": [
+    0.28,
+    0.24
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "t_vale": {
+   "image": "out/growth/six-bay-meadow-v2-rising/frames/0150.png",
+   "width": 0.22,
+   "centre": [
+    0.36,
+    0.74
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "w_end": {
+   "image": "out/bldg-patches.png",
+   "width": 0.9,
+   "centre": [
+    0.48,
+    0.5
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  },
+  "h_end": {
+   "image": "out/bldg-patches.png",
+   "width": 0.34,
+   "centre": [
+    0.48,
+    0.54
+   ],
+   "margin": 5,
+   "close": 3,
+   "holes": "keep"
+  }
+ },
+ "plants": [
+  {
+   "id": "monarch",
+   "asset": "monarch-butterfly",
+   "at": [
+    0.76,
+    0.16
+   ],
+   "height": 0.11,
+   "anchor": "centre",
+   "turn": -8,
+   "layer": "front"
+  },
+  {
+   "id": "poppy",
+   "asset": "iceland-poppy",
+   "at": [
+    0.2,
+    0.86
+   ],
+   "height": 0.15,
+   "anchor": "centre",
+   "turn": 8,
+   "layer": "front"
+  },
+  {
+   "id": "morpho",
+   "asset": "morpho-butterfly",
+   "at": [
+    0.24,
+    0.15
+   ],
+   "height": 0.12,
+   "anchor": "centre",
+   "turn": 12,
+   "layer": "front"
+  },
+  {
+   "id": "comma",
+   "asset": "comma-butterfly",
+   "at": [
+    0.78,
+    0.84
+   ],
+   "height": 0.1,
+   "anchor": "centre",
+   "turn": -14,
+   "layer": "front"
+  }
+ ],
+ "cards": [
+  {
+   "id": "bower",
+   "image": "brand/bower-wordmark-tagline.png",
+   "at": [
+    0.49,
+    0.75
+   ],
+   "width": 0.62,
+   "margin": 7,
+   "fill": "ink"
+  }
+ ],
+ "landing": [
+  {
+   "frames": 2,
+   "offset": [
+    -10,
+    -14
+   ],
+   "turn": 3
+  },
+  {
+   "frames": 2,
+   "offset": [
+    3,
+    2
+   ],
+   "turn": -1
+  }
+ ],
+ "events": [
+  {
+   "beat": 1,
+   "ground": "irises",
+   "bower": "none"
+  },
+  {
+   "beat": 2,
+   "ground": "redon",
+   "bower": "none"
+  },
+  {
+   "beat": 3,
+   "ground": "dream",
+   "figure": "w_dream",
+   "bower": "relay"
+  },
+  {
+   "beat": 4,
+   "ground": "almond",
+   "bower": "none"
+  },
+  {
+   "beat": 5,
+   "ground": "farm",
+   "figure": "t_farm",
+   "bower": "hero"
+  },
+  {
+   "beat": 6,
+   "ground": "glycines",
+   "figure": "h_wist",
+   "bower": "hero"
+  },
+  {
+   "beat": 7,
+   "ground": "path",
+   "bower": "none"
+  },
+  {
+   "beat": 7.5,
+   "land": "monarch"
+  },
+  {
+   "beat": 8,
+   "ground": "sargent",
+   "bower": "none"
+  },
+  {
+   "beat": 9,
+   "ground": "willow",
+   "figure": "w_willow",
+   "bower": "relay"
+  },
+  {
+   "beat": 9,
+   "clear": [
+    "monarch"
+   ]
+  },
+  {
+   "beat": 10,
+   "ground": "ruysch",
+   "bower": "none"
+  },
+  {
+   "beat": 10.5,
+   "land": "poppy"
+  },
+  {
+   "beat": 11,
+   "ground": "sunflowers",
+   "figure": "t_sun",
+   "bower": "hero"
+  },
+  {
+   "beat": 12,
+   "ground": "pond",
+   "bower": "none"
+  },
+  {
+   "beat": 12,
+   "clear": [
+    "poppy"
+   ]
+  },
+  {
+   "beat": 13,
+   "ground": "honeysuckle",
+   "bower": "none"
+  },
+  {
+   "beat": 14,
+   "ground": "ivy",
+   "figure": "w_ivy",
+   "bower": "relay"
+  },
+  {
+   "beat": 15,
+   "ground": "lilies",
+   "bower": "none"
+  },
+  {
+   "beat": 15.5,
+   "land": "morpho"
+  },
+  {
+   "beat": 16,
+   "ground": "huysum",
+   "bower": "none"
+  },
+  {
+   "beat": 17,
+   "ground": "chickens",
+   "figure": "t_path",
+   "bower": "hero"
+  },
+  {
+   "beat": 17,
+   "clear": [
+    "morpho"
+   ]
+  },
+  {
+   "beat": 18,
+   "ground": "jungle",
+   "bower": "none"
+  },
+  {
+   "beat": 19,
+   "ground": "paper",
+   "figure": "h_big",
+   "bower": "hero"
+  },
+  {
+   "beat": 20,
+   "ground": "tree",
+   "figure": "t_tree",
+   "bower": "hero"
+  },
+  {
+   "beat": 21,
+   "ground": "farm_b",
+   "bower": "none"
+  },
+  {
+   "beat": 22,
+   "ground": "almond_b",
+   "figure": "w_almond",
+   "bower": "relay"
+  },
+  {
+   "beat": 23,
+   "ground": "sargent_b",
+   "bower": "none"
+  },
+  {
+   "beat": 23.5,
+   "land": "comma"
+  },
+  {
+   "beat": 24,
+   "ground": "irises_b",
+   "bower": "none"
+  },
+  {
+   "beat": 25,
+   "ground": "sunflowers_b",
+   "figure": "h_high",
+   "bower": "hero"
+  },
+  {
+   "beat": 25,
+   "clear": [
+    "comma"
+   ]
+  },
+  {
+   "beat": 26,
+   "ground": "dream_b",
+   "bower": "none"
+  },
+  {
+   "beat": 27,
+   "ground": "vale",
+   "figure": "t_vale",
+   "bower": "hero"
+  },
+  {
+   "beat": 28,
+   "ground": "andes",
+   "bower": "none"
+  },
+  {
+   "beat": 29,
+   "ground": "trellis",
+   "bower": "none"
+  },
+  {
+   "beat": 30,
+   "ground": "paper",
+   "figure": "w_end",
+   "bower": "relay"
+  },
+  {
+   "beat": 30.5,
+   "land": "bower"
+  },
+  {
+   "beat": 31,
+   "figure": "h_end",
+   "bower": "hero"
+  },
+  {
+   "beat": 32,
+   "bower": "none"
+  }
+ ]
+}
