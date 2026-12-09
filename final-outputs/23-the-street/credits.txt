@@ -1,0 +1,13 @@
+Collage of real photographs and drawings rendered from Bower's own building models; nothing AI-generated.
+foxglove-spire, foxspire (ground): H. Zell, Wikimedia Commons, CC BY-SA 3.0
+fern, fern (ground): Kieran Roy Powell, Wikimedia Commons, CC BY 4.0
+ox-eye-daisy, daisy (ground): Derek Ramsey (Ram-Man), co-attribution Chanticleer Garden, Wikimedia Commons, CC BY-SA 3.0
+wisteria, wisteria (ground): Krzysztof Golik, Wikimedia Commons, CC BY-SA 4.0
+hops, hops_b (ground), hops (ground): JackyM59, Wikimedia Commons, CC BY-SA 4.0
+dandelion-clock, dandelion_b (ground), dandelion (ground): Drumguy8800 at English Wikipedia, Wikimedia Commons, CC BY-SA 3.0
+wild-carrot, carrot (ground): Petro Stelte, Wikimedia Commons, CC BY-SA 4.0
+teasel, teasel (ground), teasel_b (ground): George Chernilevsky, Wikimedia Commons, CC BY 4.0
+ivy (ground), ivy_b (ground): Didier Descouens, Wikimedia Commons, CC BY-SA 4.0
+swallowtail (ground): Ivar Leidus, Wikimedia Commons, CC BY-SA 4.0
+fiddlehead (ground): Jonathan Billinger, Wikimedia Commons, CC BY-SA 2.0
+foxglove (ground): Dominicus Johannes Bergsma, Wikimedia Commons, CC BY-SA 4.0
