@@ -53,10 +53,15 @@ ARGS = dict(a.split("=", 1) for a in (sys.argv[sys.argv.index("--") + 1:] if "--
 # --- the lock ---------------------------------------------------------------------------------------------------------
 
 def take_lock():
-    t0 = time.time()
+    t0, last = time.time(), -1e9
+    limit = float(ARGS.get("lock_wait", 3600))
     while LOCK.exists():
-        if time.time() - t0 < 1:
-            print(f"waiting for the heavy lock ({LOCK.read_text(errors='ignore').strip()})", flush=True)
+        if time.time() - last > 60:
+            print(f"waiting for the heavy lock ({LOCK.read_text(errors='ignore').strip()}), {time.time() - t0:.0f} s so far", flush=True)
+            last = time.time()
+        if time.time() - t0 > limit:
+            print(f"CINE GAVE UP waiting for the heavy lock after {limit:.0f} s", flush=True)
+            sys.exit(3)
         time.sleep(3)
     LOCK.write_text(f"cine (scene.py pid {os.getpid()})", encoding="utf-8")
     HELD.append(True)
@@ -805,6 +810,39 @@ def world_for(look):
         sky.aerosol_density = {"mist": 2.0, "field": 2.0, "golden": 1.2}.get(look, 0.6)
         links.new(sky.outputs[0], bg.inputs["Color"])
         bg.inputs["Strength"].default_value = L["sky"]
+        if L.get("dusk"):  # warm at the horizon to deep blue overhead, added to the physical sky's glow round the sun
+            tc = nodes.new("ShaderNodeTexCoord")
+            sep = nodes.new("ShaderNodeSeparateXYZ")
+            links.new(tc.outputs["Generated"], sep.inputs[0])
+            ramp = nodes.new("ShaderNodeValToRGB")
+            cr = ramp.color_ramp
+            cr.interpolation = "B_SPLINE"
+            stops = [(0.0, (1.00, 0.46, 0.20)), (0.035, (0.95, 0.52, 0.36)), (0.12, (0.55, 0.45, 0.55)),
+                     (0.32, (0.20, 0.27, 0.52)), (0.75, (0.035, 0.075, 0.24))]
+            while len(cr.elements) < len(stops):
+                cr.elements.new(0.5)
+            for el, (pos, c) in zip(cr.elements, stops):
+                el.position, el.color = pos, (*c, 1)
+            links.new(sep.outputs["Z"], ramp.inputs[0])
+            bg2 = nodes.new("ShaderNodeBackground")
+            links.new(ramp.outputs[0], bg2.inputs["Color"])
+            bg2.inputs["Strength"].default_value = L["dusk"]
+            add = nodes.new("ShaderNodeAddShader")
+            links.new(bg.outputs[0], add.inputs[0])
+            links.new(bg2.outputs[0], add.inputs[1])
+            bg = add
+    if ARGS.get("sky"):  # a sky picture dropped in later (an equirectangular HDRI), turned by sky_turn degrees
+        nodes.remove(bg) if bg.bl_idname != "ShaderNodeAddShader" else None
+        env = nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(str(ARGS["sky"]), check_existing=True)
+        mp = nodes.new("ShaderNodeMapping")
+        mp.inputs["Rotation"].default_value = (0, 0, math.radians(float(ARGS.get("sky_turn", 0))))
+        tc2 = nodes.new("ShaderNodeTexCoord")
+        links.new(tc2.outputs["Generated"], mp.inputs[0])
+        links.new(mp.outputs[0], env.inputs[0])
+        bg = nodes.new("ShaderNodeBackground")
+        links.new(env.outputs[0], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = float(ARGS.get("sky_strength", 1.0))
     links.new(bg.outputs[0], out.inputs["Surface"])
     haze_box(look)
     return w
@@ -1137,7 +1175,8 @@ def clear_view(eye, at):
 def render_settings(engine, samples, pct=100, motion=False):
     sc = bpy.context.scene
     r = sc.render
-    r.resolution_x, r.resolution_y, r.resolution_percentage = 1080, 1920, pct
+    rx, ry = (int(v) for v in ARGS.get("res", "1080x1920").split("x"))
+    r.resolution_x, r.resolution_y, r.resolution_percentage = rx, ry, pct
     r.image_settings.file_format = "PNG"
     r.image_settings.color_depth = "8"
     r.image_settings.color_mode = "RGB"
@@ -1217,7 +1256,7 @@ def render_to(path):
 
 SETTING_LOOKS = {
     # a salt flat after rain at dusk: a few centimetres of still water to the horizon
-    "salt": dict(elev=0.8, bearing=165.0, haze=0.0008, exposure=1.1, sun=5.0, sun_rgb=(1.0, 0.52, 0.28), sky=0.6, wet=0.0, look="AgX - Medium High Contrast"),
+    "salt": dict(elev=0.35, bearing=165.0, haze=0.0006, exposure=0.9, sun=3.5, sun_rgb=(1.0, 0.48, 0.24), sky=0.35, dusk=1.1, wet=0.0, look="AgX - Medium High Contrast"),
     # a rounded grass hilltop above a sea of cloud, early sun
     "hill": dict(elev=6.0, bearing=200.0, haze=0.0015, exposure=1.0, sun=6.0, sun_rgb=(1.0, 0.75, 0.52), sky=0.4, wet=0.0, look="AgX - Medium High Contrast"),
     # pale dunes, a low hard sun and one long shadow
@@ -1292,15 +1331,19 @@ def salt_material():
     links.new(tc.outputs["Object"], grit.inputs["Vector"])
     width = _math(nodes, links, "MULTIPLY", grit.outputs["Fac"], 0.03)
     ridge = _math(nodes, links, "SUBTRACT", 1.0, _math(nodes, links, "DIVIDE", vor.outputs["Distance"], width, clamp=True))
-    ridge = _math(nodes, links, "MULTIPLY", ridge, 0.55)
+    brk = nodes.new("ShaderNodeTexNoise")
+    brk.inputs["Scale"].default_value = 0.35
+    brk.inputs["Detail"].default_value = 3.0
+    links.new(tc.outputs["Object"], brk.inputs["Vector"])
+    show = _math(nodes, links, "MULTIPLY", _math(nodes, links, "SUBTRACT", brk.outputs["Fac"], 0.55), 6.0, clamp=True)
+    ridge = _math(nodes, links, "MULTIPLY", _math(nodes, links, "MULTIPLY", ridge, show), 0.4)
     nz = nodes.new("ShaderNodeTexNoise")
     nz.inputs["Scale"].default_value = 0.05
     nz.inputs["Detail"].default_value = 3.0
     links.new(tc.outputs["Object"], nz.inputs["Vector"])
-    dry = _math(nodes, links, "GREATER_THAN", nz.outputs["Fac"], 0.66)
-    rough_mask = _math(nodes, links, "MAXIMUM", _math(nodes, links, "MULTIPLY", ridge, 0.8), dry)
+    rough_mask = _math(nodes, links, "MULTIPLY", ridge, 0.8)
     links.new(_math(nodes, links, "ADD", 0.008, _math(nodes, links, "MULTIPLY", rough_mask, 0.6)), bsdf.inputs["Roughness"])
-    base = _mix(nodes, links, rough_mask, (0.16, 0.16, 0.155), (0.62, 0.60, 0.56))
+    base = _mix(nodes, links, rough_mask, (0.16, 0.16, 0.155), (0.42, 0.41, 0.39))
     links.new(base, bsdf.inputs["Base Color"])
     bsdf.inputs["IOR"].default_value = 1.33
     bump = nodes.new("ShaderNodeBump")
@@ -1464,7 +1507,7 @@ def build_setting(name, day):
 
 
 SETTING_CAMS = {
-    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 3.4)), lens=40, fstop=8.0),
+    "salt": dict(eye=Vector((9.0, -30.0, 1.05)), at=Vector((0.0, 0.0, 1.2)), lens=40, fstop=8.0),
     "hill": dict(eye=Vector((8.0, -23.0, 1.45)), at=Vector((0.0, 0.0, 2.2)), lens=35, fstop=5.6),
     "dunes": dict(eye=Vector((-14.0, -30.0, 2.2)), at=Vector((0.0, 0.0, 2.8)), lens=40, fstop=8.0),
     "field": dict(eye=Vector((6.0, -22.0, 1.25)), at=Vector((0.0, 0.0, 3.0)), lens=35, fstop=2.8, focus=21.0),
@@ -1622,6 +1665,10 @@ def main():
     timings = []
     for shot in shots:
         look, cam, extra = shot[0], shot[1], (shot[2] if len(shot) > 2 else "")
+        if len(shot) > 3 and shot[3]:
+            samples = int(shot[3])
+        if len(shot) > 4 and shot[4]:
+            ARGS["res"] = shot[4]
         apply_look(look, site)
         spec = SETTING_CAMS[cam] if cam in SETTING_CAMS else camera_preset("model" if look == "model" else cam, site, detail)
         set_camera(spec)
@@ -1636,9 +1683,9 @@ def main():
             assembly_state(None)
             show_plants(True)
         render_settings(engine, samples, pct)
-        path = folder / f"{tag_for(look, cam, engine, samples)}{('-' + extra.replace('@', 'at')) if extra else ''}{ARGS.get('tag', '')}.png"
+        path = folder / f"{tag_for(look, cam, engine, samples)}{('-' + extra.replace('@', 'at')) if extra else ''}-{ARGS.get('res', '1080x1920')}{ARGS.get('tag', '')}.png"
         secs = render_to(path)
-        timings.append({"look": look, "cam": cam, "engine": engine, "samples": samples, "pct": pct, "seconds": round(secs, 1), "file": str(path)})
+        timings.append({"look": look, "cam": cam, "extra": extra, "res": ARGS.get("res", "1080x1920"), "engine": engine, "samples": samples, "pct": pct, "seconds": round(secs, 1), "file": str(path)})
         print(f"CINE RENDERED {path.name} in {secs:.1f} s", flush=True)
     if move:
         _, cam, look, nframes, degrees = move.split(":")
