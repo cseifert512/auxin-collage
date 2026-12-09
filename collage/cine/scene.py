@@ -56,7 +56,7 @@ def take_lock():
     while LOCK.exists():
         if time.time() - t0 < 1:
             print(f"waiting for the heavy lock ({LOCK.read_text(errors='ignore').strip()})", flush=True)
-        time.sleep(20)
+        time.sleep(3)
     LOCK.write_text("cine", encoding="utf-8")
     atexit.register(drop_lock)
 
@@ -554,12 +554,12 @@ def grass_points(site, eyes, rng):
     4 per m2 within 18 m."""
     pts = []
     R = 26.0
-    n = int(math.pi * R * R * 1.2)
+    n = int(math.pi * R * R * 14.0)
     a = rng.random(n) * 2 * math.pi
     r = R * np.sqrt(rng.random(n))
     pts.append(np.c_[site.c[0] + r * np.cos(a), site.c[1] + r * np.sin(a)])
     for e in eyes:
-        for rad, dens in ((7.0, 12.0), (18.0, 3.0)):
+        for rad, dens in ((6.0, 70.0), (16.0, 20.0)):
             n = int(math.pi * rad * rad * dens)
             a = rng.random(n) * 2 * math.pi
             r = rad * np.sqrt(rng.random(n))
@@ -622,12 +622,84 @@ def scatter(name, points, sources, col, scale=(0.8, 1.4), seed=1, align_ground=T
     return obj
 
 
+GROUPS = {  # the planting's forms, drawn with borrowed Poly Haven plants in place of the hollow's stand-in tufts
+    "grass": ("grass_medium_02", "grass_medium_01"), "marginal": ("grass_medium_02",), "groundcover": ("periwinkle_plant", "celandine_01"),
+    "forb": ("nettle_plant",), "low_forb": ("dandelion_01", "periwinkle_plant"),
+}
+FORM_GROUP = {"grass": "grass", "marginal": "marginal", "groundcover": "groundcover", "spire": "forb", "button": "forb", "umbel": "forb",
+              "daisy": "forb", "plume": "forb", "screen": "forb", "bold_leaf": "forb"}
+
+
+def library(asset):
+    """The mesh objects of a Poly Haven plant, appended once (no LODs past 0, no geometry-node helpers)."""
+    key = f"CINE_lib_{asset}"
+    if key in bpy.data.collections:
+        return list(bpy.data.collections[key].objects)
+    path = ASSETS / "polyhaven" / "models" / asset / f"{asset}_1k.blend"
+    with bpy.data.libraries.load(str(path), link=False) as (src, dst):
+        dst.objects = [n for n in src.objects if not any(w in n for w in ("geonodes", "geometry_nodes", "_geo", "tiny"))
+                       and ("LOD0" in n or "_LOD" not in n)]
+    col = bpy.data.collections.new(key)
+    out = []
+    for o in dst.objects:
+        if o is not None and o.type == "MESH":
+            o.location = (0, 0, 0)
+            o.rotation_euler = (0, 0, 0)
+            o.parent = None
+            col.objects.link(o)
+            out.append(o)
+    print(f"CINE library {asset}: " + ", ".join(f"{o.name} {o.dimensions.z:.2f}" for o in out))
+    return out
+
+
+def replace_standins(H, site, planting, col, rng):
+    """Every plant of planting.json at its place, as a borrowed plant of its form, sized to its species' height; the
+    hollow's tufts with drawn heads hidden. Ferns and lily pads stay as the hollow draws them."""
+    P = planting["plants"]
+    names = P["species_order"]
+    xs, ys = np.array(P["x_m"]), np.array(P["y_m"])
+    sp_i, size = np.array(P["species"]), np.array(P["size"])
+    n = 0
+    for j, sid in enumerate(names):
+        spec = H.garden.SPECIES.get(sid, {})
+        group = FORM_GROUP.get(spec.get("form"))
+        if group is None:
+            continue
+        lo_h, hi_h = spec.get("height_m", [0.4, 0.6])
+        if group == "forb" and hi_h < 0.6:
+            group = "low_forb"
+        sel = sp_i == j
+        if not sel.any():
+            continue
+        srcs = [o for a in GROUPS[group] for o in library(a)]
+        mh = float(np.median([o.dimensions.z for o in srcs])) or 0.3
+        # big grasses as several clumps about the plant's place, so no one borrowed clump is blown up past twice
+        per = 1 if group != "grass" else int(np.clip(round(hi_h / 0.45), 1, 5))
+        pts = []
+        for x, y, sz in zip(xs[sel], ys[sel], size[sel]):
+            for _ in range(per):
+                q = np.array([x, y]) + (rng.normal(0, 0.12 * (per ** 0.5), 2) if per > 1 else 0)
+                pts.append((q[0], q[1]))
+        pts = np.array(pts)
+        z = site.heights(pts[:, 0], pts[:, 1])
+        k = min(hi_h / mh, 2.4 if group in ("grass", "marginal") else 3.5)
+        scatter(f"CINE_plants_{sid}", np.c_[pts, z - 0.02], srcs, col, scale=(k * lo_h / hi_h, k), seed=17 + j)
+        n += len(pts)
+    for o in bpy.data.objects:
+        if o.name.startswith("HOL_plants_"):
+            o.hide_render = True
+            o.hide_viewport = True
+    print(f"CINE garden plants drawn with borrowed models: {n}")
+    return n
+
+
 def grass_sources():
     out = []
     for asset in ("grass_medium_01", "grass_medium_02"):
         path = ASSETS / "polyhaven" / "models" / asset / f"{asset}_1k.blend"
         with bpy.data.libraries.load(str(path), link=False) as (src, dst):
-            dst.objects = [n for n in src.objects if "LOD0" in n or "_LOD" not in n]
+            dst.objects = [n for n in src.objects if not any(w in n for w in ("geonodes", "geometry_nodes", "_geo", "tiny"))
+                           and ("LOD0" in n or "_LOD" not in n)]
         for o in dst.objects:
             if o is not None and o.type == "MESH":
                 o.location = (0, 0, 0)
@@ -674,7 +746,7 @@ LOOKS = {
     # exposure, sun lamp strength and colour, sky strength
     "golden": dict(elev=7.0, bearing=215.0, haze=0.0035, exposure=0.0, sun=4.5, sun_rgb=(1.0, 0.70, 0.45), sky=0.18, wet=0.0, look="AgX - Medium High Contrast"),
     "overcast": dict(elev=35.0, bearing=200.0, haze=0.006, exposure=0.6, sun=0.0, sun_rgb=(1, 1, 1), sky=0.0, wet=1.0, look="AgX - Base Contrast", grey_sky=(0.80, 0.82, 0.84), grey_strength=1.4),
-    "mist": dict(elev=2.5, bearing=120.0, haze=0.035, exposure=0.4, sun=2.2, sun_rgb=(1.0, 0.72, 0.55), sky=0.10, wet=0.5, look="AgX - Base Contrast"),
+    "mist": dict(elev=2.5, bearing=120.0, haze=0.05, mist_h=4.0, exposure=0.4, sun=2.2, sun_rgb=(1.0, 0.72, 0.55), sky=0.10, wet=0.5, look="AgX - Base Contrast"),
     "blue": dict(elev=-4.0, bearing=290.0, haze=0.004, exposure=2.4, sun=0.0, sun_rgb=(1, 1, 1), sky=0.6, wet=0.2, look="AgX - Medium High Contrast", lamps=True),
     "model": dict(elev=40.0, bearing=200.0, haze=0.0, exposure=0.0, sun=0.0, sun_rgb=(1, 1, 1), sky=0.0, wet=0.0, look="AgX - Base Contrast"),
 }
@@ -716,13 +788,42 @@ def world_for(look):
         links.new(sky.outputs[0], bg.inputs["Color"])
         bg.inputs["Strength"].default_value = L["sky"]
     links.new(bg.outputs[0], out.inputs["Surface"])
-    if L["haze"] > 0:
-        vs = nodes.new("ShaderNodeVolumePrincipled") if False else nodes.new("ShaderNodeVolumeScatter")
-        vs.inputs["Density"].default_value = L["haze"]
-        vs.inputs["Anisotropy"].default_value = 0.65 if look != "mist" else 0.45
-        vs.inputs["Color"].default_value = (0.9, 0.93, 1.0, 1) if look != "golden" else (1.0, 0.95, 0.88, 1)
-        links.new(vs.outputs[0], out.inputs["Volume"])
+    haze_box(look)
     return w
+
+
+def haze_box(look):
+    """Aerial haze and mist in a box round the site (a world volume would swallow the sky and the sun): 360 x 360 m,
+    62 m high. Mist thickens toward the ground."""
+    L = LOOKS[look]
+    o = bpy.data.objects.get("CINE_haze")
+    if o is None:
+        me = bpy.data.meshes.new("CINE_haze")
+        x, y, z0, z1 = 180.0, 180.0, -3.0, 60.0
+        v = [(-x, -y, z0), (x, -y, z0), (x, y, z0), (-x, y, z0), (-x, -y, z1), (x, -y, z1), (x, y, z1), (-x, y, z1)]
+        f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+        me.from_pydata(v, [], f)
+        o = bpy.data.objects.new("CINE_haze", me)
+        bpy.context.scene.collection.objects.link(o)
+        o.data.materials.append(bpy.data.materials.new("CINE_haze"))
+        o.visible_shadow = True
+    mat = o.data.materials[0]
+    nodes, links = _nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    vs = nodes.new("ShaderNodeVolumeScatter")
+    vs.inputs["Anisotropy"].default_value = 0.6 if look != "mist" else 0.4
+    vs.inputs["Color"].default_value = (1.0, 0.96, 0.9, 1) if look == "golden" else (0.92, 0.95, 1.0, 1)
+    if L.get("mist_h"):  # density falls with height: d * (0.25 + 0.75 exp(-z / h))
+        tc = nodes.new("ShaderNodeTexCoord")
+        sep = nodes.new("ShaderNodeSeparateXYZ")
+        links.new(tc.outputs["Object"], sep.inputs[0])
+        e = _math(nodes, links, "EXPONENT", _math(nodes, links, "DIVIDE", sep.outputs["Z"], -L["mist_h"]))
+        d = _math(nodes, links, "MULTIPLY", _math(nodes, links, "ADD", 0.25, _math(nodes, links, "MULTIPLY", e, 0.75)), L["haze"])
+        links.new(d, vs.inputs["Density"])
+    else:
+        vs.inputs["Density"].default_value = L["haze"]
+    links.new(vs.outputs[0], out.inputs["Volume"])
+    o.hide_render = L["haze"] <= 0
 
 
 def sun_for(look):
@@ -803,8 +904,10 @@ def apply_look(look, site):
     bpy.context.view_layer["cine_wet"] = float(LOOKS[look]["wet"])
     model = look == "model"
     for c in bpy.data.collections:
-        if c.name.startswith("HOL_") or c.name in ("CINE_plants", "CINE_grass", "CINE_trees", "CINE_people"):
+        if c.name.startswith("HOL_") or c.name in ("CINE_plants", "CINE_grass", "CINE_trees", "CINE_people", "CINE_garden"):
             c.hide_render = model
+    if bpy.data.objects.get("CINE_haze") and model:
+        bpy.data.objects["CINE_haze"].hide_render = True
     for c in ("CINE_table",):
         if bpy.data.collections.get(c):
             bpy.data.collections[c].hide_render = not model
@@ -812,12 +915,17 @@ def apply_look(look, site):
     if rig:
         rig.scale = (MODEL_SCALE,) * 3 if model else (1, 1, 1)
         rig.location = MODEL_AT if model else (0, 0, 0)
+    for nm, fn in (("CINE_glulam", glulam_material), ("CINE_basswood", basswood_material), ("CINE_strake", strake_material)):
+        if bpy.data.materials.get(nm) is None:
+            fn()
+        bpy.data.materials[nm].use_fake_user = True
     for o in bpy.data.collections["CINE_bower"].objects if bpy.data.collections.get("CINE_bower") else []:
         if o.type == "MESH":
             o.data.materials.clear()
             o.data.materials.append(bpy.data.materials["CINE_basswood"] if model else bpy.data.materials["CINE_glulam"])
 
 
+PLANTING = []
 MODEL_SCALE = 1 / 50.0
 MODEL_AT = (0.0, 0.0, 0.0)
 
@@ -985,7 +1093,23 @@ def set_camera(spec):
     cd.dof.aperture_blades = 7
     cd.dof.aperture_ratio = 1.0
     sc.camera = cam
+    clear_view(eye, at)
     return cam
+
+
+def clear_view(eye, at):
+    """Hide the street trees that would stand in the camera's way (within 4 m of the line of sight, or 6 m of the eye)."""
+    col = bpy.data.collections.get("CINE_trees")
+    if not col:
+        return
+    seg = at - eye
+    L2 = max(seg.length_squared, 1e-6)
+    for o in col.objects:
+        p = o.matrix_world.translation
+        flat = Vector((p.x, p.y, min(max(p.z + 4.0, min(eye.z, at.z)), max(eye.z, at.z))))
+        t = max(0.0, min(1.0, (flat - eye).dot(seg) / L2))
+        d = (eye + seg * t - flat).length
+        o.hide_render = d < 4.0 or (p - eye).xy.length < 6.0
 
 
 # --- render settings ---------------------------------------------------------------------------------------------------
@@ -1073,6 +1197,7 @@ def render_to(path):
 def build(day, eyes_for, people=False):
     H = load_hollow()
     site, planting, m = build_land(H, people=people)
+    PLANTING[:] = [planting]
     rng = np.random.default_rng(11)
     # the Bower
     bower, bcol = import_glb(SNAP / "bower.glb", "CINE_bower")
@@ -1121,6 +1246,9 @@ def build(day, eyes_for, people=False):
         for s in src:
             if s.name in bpy.context.scene.collection.objects:
                 bpy.context.scene.collection.objects.unlink(s)
+    gpl = bpy.data.collections.new("CINE_garden")
+    bpy.context.scene.collection.children.link(gpl)
+    replace_standins(H, site, PLANTING[0], gpl, rng)
     model_table()
     bpy.context.view_layer.update()
     return site, detail
@@ -1142,10 +1270,19 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     cams = sorted({c for _, c in shots} | ({move.split(":")[1]} if move else set()))
     take_lock()
-    site, detail = build(day, cams, people=ARGS.get("people") == "1")
-    print(f"CINE scene built in {time.time() - t_start:.1f} s", flush=True)
+    if ARGS.get("blend"):
+        bpy.ops.wm.open_mainfile(filepath=str(ARGS["blend"]))
+        H = load_hollow()
+        site = H.land.Site(H.land.load_design(H.DESIGN))
+        sc = bpy.context.scene
+        detail = (Vector(sc["cine_detail_at"]), Vector(sc["cine_detail_out"]))
+    else:
+        site, detail = build(day, cams, people=ARGS.get("people") == "1")
+        bpy.context.scene["cine_detail_at"] = list(detail[0])
+        bpy.context.scene["cine_detail_out"] = list(detail[1])
+    print(f"CINE scene ready in {time.time() - t_start:.1f} s", flush=True)
     if ARGS.get("save") == "1":
-        bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "scene.blend"), compress=True)
+        bpy.ops.wm.save_as_mainfile(filepath=str(OUT / f"scene-day{day:04d}.blend"), compress=True)
     timings = []
     for look, cam in shots:
         apply_look(look, site)
