@@ -392,16 +392,30 @@ def render_frames(frames, samples, res):
     FRAMES.mkdir(parents=True, exist_ok=True)
     b5 = frame_of(5)
     done = []
+    def whole(p):  # a whole JPEG ends with the FF D9 marker; a write cut short by a full disk does not
+        if not p.exists() or p.stat().st_size < 2000:
+            return False
+        with p.open("rb") as fh:
+            fh.seek(-2, 2)
+            return fh.read(2) == b"\xff\xd9"
+
     for f in frames:
         path = FRAMES / f"f{f:04d}.jpg"
-        if path.exists():
+        if whole(path):
             continue
+        if path.exists():
+            print(f"CINE frame {f} on disk is not a whole JPEG: rendering it again", flush=True)
+            path.unlink()
         sc.frame_set(f)
         set_day(plants, day_for(f))
         sc.render.use_motion_blur = f not in (b5, b5 - 1)
         t0 = time.time()
         sc.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
+        if not whole(path):
+            path.unlink(missing_ok=True)
+            print(f"CINE Error: frame {f} was not written whole (disk full?): stopping the chunk", flush=True)
+            raise SystemExit(4)
         done.append((f, round(time.time() - t0, 1)))
         print(f"CINE FRAME {f} day {day_for(f)} in {done[-1][1]} s", flush=True)
     return done

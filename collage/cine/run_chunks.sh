@@ -3,7 +3,8 @@
 #   bash collage/cine/run_chunks.sh film 1 580 40 [samples] [res]     the-build in chunks of 40 frames
 #   bash collage/cine/run_chunks.sh once <script.py> -- <args...>      one Blender run, gated the same way
 # Each Blender run takes the lock itself (scene.py's take_lock) and releases it when it ends, so other sessions get
-# turns between chunks. Stops if drive C: falls under 3 GB free.
+# turns between chunks. Waits (printing) while drive C: has under 1 GB free; a frame counts as done only if it is a
+# whole JPEG (ends with the FF D9 marker).
 set -u
 BL="/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
 TOP=/c/dev/BOWER/Auxin-collage
@@ -11,7 +12,10 @@ MIN_GB=${MIN_GB:-2}  # 2 GB for the salt flat; use MIN_GB=3 for the garden
 LOG=$TOP/collage/out/cine/chunks.log
 
 free_gb() { powershell -NoProfile -Command "[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,2)" | tr -d '\r'; }
-disk_gb() { df -BG /c | awk 'NR==2{gsub("G","",$4); print $4}'; }
+disk_mb() { df -BM /c | awk 'NR==2{gsub("M","",$4); print $4}'; }
+MIN_DISK_MB=${MIN_DISK_MB:-1024}
+whole_jpeg() { [ -s "$1" ] && [ "$(tail -c 2 "$1" | od -An -tx1 | tr -d ' 
+')" = "ffd9" ]; }
 
 gate() {
   # wait for the lock, take it, and only then look at memory; short of memory: give it back, wait a minute, try again
@@ -27,12 +31,16 @@ gate() {
         echo "$(date +%T) holding the lock but only $f GB free (want $MIN_GB): giving it back for a minute" | tee -a "$LOG"
         release; sleep 60; waited=$((waited + 60)); continue
       fi
-      echo "$(date +%T) lock taken, $f GB free" | tee -a "$LOG"
+      local d; d=$(disk_mb)
+      if [ "$d" -lt "$MIN_DISK_MB" ]; then
+        echo "$(date +%T) holding the lock but drive C has only $d MB free (want $MIN_DISK_MB): giving it back for a minute" | tee -a "$LOG"
+        release; sleep 60; waited=$((waited + 60)); continue
+      fi
+      echo "$(date +%T) lock taken, $f GB memory, $d MB disk free" | tee -a "$LOG"
       break
     fi
     sleep 3
   done
-  if [ "$(disk_gb)" -lt 3 ]; then echo "$(date +%T) STOP: drive C under 3 GB free" | tee -a "$LOG"; release; exit 2; fi
   export CINE_LOCK_HELD=1
 }
 
@@ -46,13 +54,16 @@ if [ "$1" = "film" ]; then
   for ((s = a; s <= b; s += n)); do
     e=$((s + n - 1)); [ $e -gt $b ] && e=$b
     missing=0
-    for ((f = s; f <= e; f++)); do [ -f "$TOP/collage/out/cine/the-build/frames/f$(printf %04d $f).jpg" ] || missing=1; done
+    for ((f = s; f <= e; f++)); do whole_jpeg "$TOP/collage/out/cine/the-build/frames/f$(printf %04d $f).jpg" || missing=1; done
     [ $missing -eq 0 ] && continue
     gate
     echo "$(date +%T) chunk $s-$e" | tee -a "$LOG"
     "$BL" --background --factory-startup --python "$TOP/collage/cine/film.py" -- frames=$s-$e samples=$spp res=$res lock_wait=86400 2>&1 \
       | grep -E --line-buffered "CINE|Traceback|Error:" | tee -a "$LOG"
     release
+    bad=""
+    for ((f = s; f <= e; f++)); do whole_jpeg "$TOP/collage/out/cine/the-build/frames/f$(printf %04d $f).jpg" || bad="$bad $f"; done
+    if [ -n "$bad" ]; then echo "$(date +%T) STOP: chunk $s-$e left frames missing or broken:$bad (disk $(disk_mb) MB free)" | tee -a "$LOG"; exit 3; fi
     sleep 35  # lock manners: let another session take the lock before the next chunk
   done
   echo "$(date +%T) FILM CHUNKS DONE" | tee -a "$LOG"
