@@ -22,24 +22,28 @@ gate() {
   local waited=0
   while :; do
     if [ -f "$TOP/.heavy.lock" ]; then
-      if [ $((waited % 120)) -eq 0 ]; then echo "$(date +%T) waiting (lock: $(cat "$TOP/.heavy.lock"))" | tee -a "$LOG"; fi
-      sleep 5; waited=$((waited + 5)); continue
+      if [ $((waited % 60)) -eq 0 ]; then echo "$(date +%T) waiting (lock: $(cat "$TOP/.heavy.lock" 2>/dev/null))" | tee -a "$LOG"; fi
+      sleep 1; waited=$((waited + 1)); continue
     fi
     if ( set -o noclobber; echo "cine (run_chunks $$)" > "$TOP/.heavy.lock" ) 2>/dev/null; then
-      local f; f=$(free_gb)
+      local f; f=$(free_gb); local k
+      for k in 1 2 3 4 5 6 7 8 9 10; do  # the last job's memory takes a few seconds to come back: hold up to 30 s
+        awk "BEGIN{exit !($f < $MIN_GB)}" || break
+        sleep 3; f=$(free_gb)
+      done
       if awk "BEGIN{exit !($f < $MIN_GB)}"; then
-        echo "$(date +%T) holding the lock but only $f GB free (want $MIN_GB): giving it back for a minute" | tee -a "$LOG"
-        release; sleep 60; waited=$((waited + 60)); continue
+        echo "$(date +%T) holding the lock but only $f GB free (want $MIN_GB): giving it back for 20 s" | tee -a "$LOG"
+        release; sleep 20; waited=$((waited + 20)); continue
       fi
       local d; d=$(disk_mb)
       if [ "$d" -lt "$MIN_DISK_MB" ]; then
-        echo "$(date +%T) holding the lock but drive C has only $d MB free (want $MIN_DISK_MB): giving it back for a minute" | tee -a "$LOG"
-        release; sleep 60; waited=$((waited + 60)); continue
+        echo "$(date +%T) holding the lock but drive C has only $d MB free (want $MIN_DISK_MB): giving it back for 20 s" | tee -a "$LOG"
+        release; sleep 20; waited=$((waited + 20)); continue
       fi
       echo "$(date +%T) lock taken, $f GB memory, $d MB disk free" | tee -a "$LOG"
       break
     fi
-    sleep 3
+    sleep 0.2
   done
   export CINE_LOCK_HELD=1
 }
