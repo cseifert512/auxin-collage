@@ -48,26 +48,53 @@ YEAR = 365.0
 NEVER = 99999.0
 FALL_DAYS = 4.0      # a falling leaf reaches the water in this many days of the film's calendar (about 5 frames)
 LIFT = D0 + YEAR - 100.0   # leaves on the water are gone by about the end of March
-FALLERS = 0.15
+FALLERS = 0.0     # leaves on the water read as a dark line at the waterline from this low eye: none
 GUST_R = 12.0        # metres: the gust field's circle; 2 pi R per 15.2 s is about 5 m/s
 GUST_S = 0.07        # gust features about 14 m
 SWAY_R = 1.3         # sway wobble, about half a cycle a second
 FLUT_R = 5.0         # leaf flutter, about two a second
+YOUNG_DAYS = 35.0    # a new leaf keeps its light spring colour this many days after it is fully open
+FRESH = (0.30, 0.44, 0.06)   # linear: a light, yellower green, mixed into the palette's young colour for spring
+LEAF_FLAP = 4.0      # radians per unit of flutter noise at full gust: about 35 degrees each way in a gust, 5 in a lull
+                     # (at 1.6 a leaf tip moved under a pixel at this distance and the wind did not read at all)
+LEAF_SWAY = 0.015    # metres: a leaf rides its twig, about as far as a loose shoot swings
 WIND_DIR = Vector((math.cos(math.radians(30)), math.sin(math.radians(30)), 0.0))
 
 
+# the film's calendar: frame -> days after D0. Not even: each beat's middle lands on its season's moment (autumn's on the
+# data's peak of turned leaves still on, about 3 November; winter mid February; spring about 20 May)
+CAL = [(1, 0.0), (57, 45.0), (171, 120.0), (285, 225.0), (399, 318.0), (NFR + 1, YEAR)]
+
+
 def vday(f):
-    return D0 + YEAR * (f - 1) / NFR
+    return D0 + float(np.interp(f, [k for k, _ in CAL], [d for _, d in CAL]))
+
+
+def vday_gn(g, frame):
+    """vday as nodes: a sum of clamped linear pieces."""
+    acc = D0
+    for (fa, da), (fb, db) in zip(CAL, CAL[1:]):
+        mr = g.N.new("ShaderNodeMapRange")
+        mr.clamp = True
+        mr.inputs["From Min"].default_value = fa
+        mr.inputs["From Max"].default_value = fb
+        mr.inputs["To Min"].default_value = 0.0
+        mr.inputs["To Max"].default_value = db - da
+        g.L.new(frame, mr.inputs["Value"])
+        acc = g.m("ADD", acc, mr.outputs["Result"]) if not isinstance(acc, float) else g.m("ADD", mr.outputs["Result"], acc)
+    return acc
 
 
 # --- the year's light ------------------------------------------------------------------------------------------------
 
-SEASON_KEYS = [  # frame, look
+SEASON_KEYS = [  # frame, look. The sun stays within a degree or two of the horizon all year, so the sky keeps its
+    # structure (deeper above, a glowing band at the horizon, the water darkening towards the eye); only colour,
+    # strength and a little mist change. A higher sun or thicker haze flattened it to one milky tone.
     (1, dict(elev=0.35, bearing=165.0, sun=3.5, rgb=(1.0, 0.48, 0.24), sky=0.35, dusk=1.1, haze=0.0006, exp=0.9)),
     (60, dict(elev=0.35, bearing=165.0, sun=3.5, rgb=(1.0, 0.48, 0.24), sky=0.35, dusk=1.1, haze=0.0006, exp=0.9)),
-    (175, dict(elev=3.0, bearing=160.0, sun=4.2, rgb=(1.0, 0.64, 0.32), sky=0.5, dusk=0.7, haze=0.0012, exp=0.78)),
-    (285, dict(elev=1.6, bearing=165.0, sun=0.7, rgb=(0.95, 0.86, 0.80), sky=0.85, dusk=0.25, haze=0.007, exp=1.15)),
-    (395, dict(elev=7.0, bearing=150.0, sun=4.0, rgb=(1.0, 0.86, 0.72), sky=0.7, dusk=0.3, haze=0.0010, exp=0.72)),
+    (171, dict(elev=0.7, bearing=160.0, sun=4.6, rgb=(1.0, 0.52, 0.22), sky=0.38, dusk=1.45, haze=0.0008, exp=0.92)),
+    (285, dict(elev=0.5, bearing=168.0, sun=1.8, rgb=(1.0, 0.70, 0.55), sky=0.42, dusk=0.9, haze=0.0014, exp=0.9)),
+    (399, dict(elev=1.2, bearing=155.0, sun=3.4, rgb=(1.0, 0.80, 0.58), sky=0.45, dusk=0.7, haze=0.0007, exp=0.82)),
     (NFR + 1, None),  # = frame 1
 ]
 
@@ -194,7 +221,7 @@ def circle(g, frame, R):
 def wind(g, p, frame):
     """Gust strength (0.25 calm .. 1) at p, and a sway vector (metres for amplitude 1)."""
     gf, _ = g.noise(g.v("ADD", p, circle(g, frame, GUST_R)), GUST_S, 2.0)
-    strength = g.m("ADD", 0.25, g.m("MULTIPLY", g.smooth(gf, 0.42, 0.68), 0.75))
+    strength = g.m("ADD", 0.15, g.m("MULTIPLY", g.smooth(gf, 0.42, 0.68), 0.85))
     _, wc = g.noise(g.v("ADD", g.v("SCALE", p, None, 0.6), circle(g, frame, SWAY_R)), 1.0, 1.0)
     wob = g.v("SUBTRACT", wc, (0.5, 0.5, 0.5))
     wob = g.v("MULTIPLY", wob, (1.0, 1.0, 0.3))
@@ -246,7 +273,7 @@ def store(g, geo, name, val):
 def leaves_group():
     ng, g, gin, gout = new_group("CINE_season_leaves")
     frame = scene_frame(g)
-    V = g.m("ADD", D0, g.m("MULTIPLY", g.m("SUBTRACT", frame, 1.0), YEAR / NFR))
+    V = vday_gn(g, frame)
     b, o, d = g.named("_BORN"), g.named("_OPEN"), g.named("_DIED")
     t0, t1, f2, faller = g.named("_T0"), g.named("_T1"), g.named("_F2"), g.named("_FALLER")
     # the leaves out on day 3415 only; the rest never show in this year (a fixed choice, so the mesh keeps its size)
@@ -257,17 +284,18 @@ def leaves_group():
     g.L.new(never, dele.inputs["Selection"])
     geo = dele.outputs[0]
     pos = g.N.new("GeometryNodeInputPosition").outputs[0]
-    c = island_centre(g, pos)
+    c = g.named("_STALK", "FLOAT_VECTOR")
     rel = g.v("SUBTRACT", pos, c)
     span = g.m("SUBTRACT", o, b)
     u1 = g.ratio(g.m("SUBTRACT", V, b), span)
     u2 = g.ratio(g.m("SUBTRACT", V, g.m("ADD", b, YEAR)), span)
+    fresh2 = g.ratio(g.m("SUBTRACT", V, g.m("ADD", b, YEAR)), g.m("ADD", span, YOUNG_DAYS))  # new leaves stay light a while
     fade1 = g.m("DIVIDE", g.m("SUBTRACT", g.m("ADD", f2, 3.0), V), 3.0, clamp=True)
     s1 = g.m("MULTIPLY", u1, fade1)
     s = g.m("MAXIMUM", s1, u2)
     first = g.m("LESS_THAN", V, f2)
     young = g.m("ADD", g.m("MULTIPLY", first, g.m("SUBTRACT", 1.0, u1)),
-                g.m("MULTIPLY", g.m("SUBTRACT", 1.0, first), g.m("SUBTRACT", 1.0, u2)))
+                g.m("MULTIPLY", g.m("SUBTRACT", 1.0, first), g.m("SUBTRACT", 1.0, fresh2)))
     back = g.m("GREATER_THAN", V, g.m("ADD", b, YEAR))
     turn = g.m("MULTIPLY", g.ratio(g.m("SUBTRACT", V, t0), g.m("SUBTRACT", t1, t0)), g.m("SUBTRACT", 1.0, back))
     p1 = g.v("ADD", c, g.v("SCALE", rel, None, s))
@@ -288,8 +316,12 @@ def leaves_group():
     strength, sway = wind(g, c, frame)
     calm = g.m("SUBTRACT", 1.0, g.m("MULTIPLY", w, flat))
     fl, fc = g.noise(g.v("ADD", g.v("SCALE", c, None, 5.0), circle(g, frame, FLUT_R)), 1.0, 1.0)
-    ang = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", fl, 0.5), 1.2), g.m("MULTIPLY", strength, calm))
-    axis = g.v("NORMALIZE", g.v("SUBTRACT", fc, (0.5, 0.5, 0.5)))
+    # a leaf flaps on its stalk (about the base edge) and twists a little about its midrib
+    ang = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", fl, 0.5), LEAF_FLAP), g.m("MULTIPLY", strength, calm))
+    _, _, tw = g.sep(fc)
+    hinge = g.named("_HINGE", "FLOAT_VECTOR")
+    mid = g.v("NORMALIZE", g.v("CROSS_PRODUCT", hinge, (0.0, 0.0, 1.0)))
+    axis = g.v("NORMALIZE", g.v("ADD", hinge, g.v("SCALE", mid, None, g.m("MULTIPLY", g.m("SUBTRACT", tw, 0.5), 1.2))))
     rot = g.N.new("ShaderNodeVectorRotate")
     rot.rotation_type = "AXIS_ANGLE"
     g.L.new(pw, rot.inputs["Vector"])
@@ -297,7 +329,7 @@ def leaves_group():
     g.L.new(centre_now, rot.inputs["Center"])
     g.L.new(axis, rot.inputs["Axis"])
     g.L.new(ang, rot.inputs["Angle"])
-    final = g.v("ADD", rot.outputs["Vector"], g.v("SCALE", sway, None, g.m("MULTIPLY", 0.02, calm)))
+    final = g.v("ADD", rot.outputs["Vector"], g.v("SCALE", sway, None, g.m("MULTIPLY", LEAF_SWAY, calm)))
     sp = g.N.new("GeometryNodeSetPosition")
     g.L.new(geo, sp.inputs["Geometry"])
     g.L.new(final, sp.inputs["Position"])
@@ -310,7 +342,7 @@ def leaves_group():
 def flowers_group():
     ng, g, gin, gout = new_group("CINE_season_flowers")
     frame = scene_frame(g)
-    V = g.m("ADD", D0, g.m("MULTIPLY", g.m("SUBTRACT", frame, 1.0), YEAR / NFR))
+    V = vday_gn(g, frame)
     b, o, d = g.named("_BORN"), g.named("_OPEN"), g.named("_DIED")
     dd = g.m("MINIMUM", d, D0 + 40.0)
     never = g.m("MAXIMUM", g.m("GREATER_THAN", b, D0), g.m("MULTIPLY", g.m("LESS_THAN", dd, D0), g.m("LESS_THAN", b, D0 - YEAR + 0.5)))
@@ -319,9 +351,10 @@ def flowers_group():
     g.L.new(gin.outputs["Geometry"], dele.inputs["Geometry"])
     g.L.new(never, dele.inputs["Selection"])
     geo = dele.outputs[0]
-    on1 = g.m("MULTIPLY", g.m("LESS_THAN", o, V + 0.001), g.m("LESS_THAN", V, dd))
+    Vp = g.m("ADD", V, 0.001)
+    on1 = g.m("MULTIPLY", g.m("LESS_THAN", o, Vp), g.m("LESS_THAN", V, dd))
     ox, dx = g.m("ADD", o, YEAR), g.m("ADD", dd, YEAR)
-    on2 = g.m("MULTIPLY", g.m("GREATER_THAN", b, D0 - YEAR), g.m("MULTIPLY", g.m("LESS_THAN", ox, V + 0.001), g.m("LESS_THAN", V, dx)))
+    on2 = g.m("MULTIPLY", g.m("GREATER_THAN", b, D0 - YEAR), g.m("MULTIPLY", g.m("LESS_THAN", ox, Vp), g.m("LESS_THAN", V, dx)))
     s = g.m("MAXIMUM", on1, on2)
     pos = g.N.new("GeometryNodeInputPosition").outputs[0]
     c = island_centre(g, pos)
@@ -343,7 +376,7 @@ def stems_wind_group(swap):
     away = g.named("_AWAY", "FLOAT_VECTOR")
     held = g.m("MINIMUM", g.v("LENGTH", away), 1.0)
     thin = g.m("SUBTRACT", 1.0, g.m("DIVIDE", g.named("_RFINAL"), 0.008), clamp=True)
-    amp = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", 1.0, held), thin), 0.025)
+    amp = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", 1.0, held), thin), 0.05)
     strength, sway = wind(g, pos, frame)
     sp = g.N.new("GeometryNodeSetPosition")
     g.L.new(gin.outputs["Geometry"], sp.inputs["Geometry"])
@@ -420,6 +453,21 @@ def plan_year(objs, habits):
         for k, v in (("_T0", T0), ("_T1", T1), ("_F2", F2), ("_FALLER", FA)):
             a = me.attributes.get(k) or me.attributes.new(k, "FLOAT", "POINT")
             a.data.foreach_set("value", v.astype(np.float32))
+        # each card is 4 vertices, base left, base right, tip left, tip right (export_growth.mjs): the stalk is the
+        # middle of the base edge, the hinge the base edge's direction; a leaf turns and grows about its stalk
+        co = np.empty(n * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 4, 3)
+        stalk = (co[:, 0] + co[:, 1]) * 0.5
+        hinge = co[:, 1] - co[:, 0]
+        hinge /= np.maximum(np.linalg.norm(hinge, axis=1, keepdims=True), 1e-9)
+        if taxon not in summary:
+            wid = np.median(np.linalg.norm(co[:, 1] - co[:, 0], axis=1))
+            lng = np.median(np.linalg.norm(co[:, 2] - co[:, 0], axis=1))
+            print(f"CINE card check {o.name}: base edge {wid * 100:.1f} cm, side {lng * 100:.1f} cm")
+        for k, v in (("_STALK", stalk), ("_HINGE", hinge)):
+            a = me.attributes.get(k) or me.attributes.new(k, "FLOAT_VECTOR", "POINT")
+            a.data.foreach_set("vector", np.repeat(v, 4, axis=0).astype(np.float32).ravel())
         cards_now = int(now.sum() // 4)
         s = summary.setdefault(taxon, {"habit": habit or "?", "leaves_out_3415": 0, "fall": 0, "turn_samples": 0,
                                        "last_year_fall_share": round(p_fall, 2)})
@@ -461,7 +509,12 @@ def season_leaf_materials(palettes):
         links.new(uv.outputs[0], sep.inputs[0])
         r2 = S._math(nodes, links, "MULTIPLY", sep.outputs["X"], sep.outputs["X"])
         autumn = S._mix(nodes, links, r2, (*lin(pal["autumnA"]), 1), (*lin(pal["autumnB"]), 1))
-        young = (*lin(pal["young"]), 1)
+        hs = nodes.new("ShaderNodeHueSaturation")  # the palette's autumn read garish at dusk: a little less, a little darker
+        hs.inputs["Saturation"].default_value = 0.72
+        hs.inputs["Value"].default_value = 0.8
+        links.new(autumn, hs.inputs["Color"])
+        autumn = hs.outputs["Color"]
+        young = (*(0.4 * a + 0.6 * b for a, b in zip(lin(pal["young"]), FRESH)), 1)
         c = S._mix(nodes, links, at_y.outputs["Fac"], vc.outputs["Color"], young)
         c = S._mix(nodes, links, at_t.outputs["Fac"], c, autumn)
         for sock in targets:
@@ -518,6 +571,8 @@ def season_water():
 # --- build, render ------------------------------------------------------------------------------------------------------
 
 def build():
+    if BLEND.exists() and BLEND.stat().st_mtime < Path(__file__).stat().st_mtime:
+        BLEND.unlink()  # the code changed since the scene was saved
     if BLEND.exists():
         bpy.ops.wm.open_mainfile(filepath=str(BLEND))
         return
