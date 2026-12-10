@@ -632,6 +632,8 @@ class Walk:
     def draw_card(self, canvas, cid, pose):
         c = self.cards[cid]
         if c.get("plain"):                                   # there on its beat: no landing pose
+            if HERE not in sys.path:                         # run with -P, the folder is not on the path
+                sys.path.insert(0, HERE)
             from garden import plain_mark
             plain_mark(canvas, c["a"], c["ink"], c["x"], c["y"], c["over"], 1)
             if self.cover is not None:
