@@ -59,11 +59,26 @@ LEAF_FLAP = 4.0      # radians per unit of flutter noise at full gust: about 35 
                      # (at 1.6 a leaf tip moved under a pixel at this distance and the wind did not read at all)
 LEAF_SWAY = 0.015    # metres: a leaf rides its twig, about as far as a loose shoot swings
 WIND_DIR = Vector((math.cos(math.radians(30)), math.sin(math.radians(30)), 0.0))
+PERP = Vector((-WIND_DIR.y, WIND_DIR.x, 0.0))
+# gusts: three cat's paws crossing the flat left to right (WIND_DIR is nearly square to the view), each on a track at a
+# given distance from the eye along the view. The Bower's reflection lies 6 to 15 m from the eye (the eye is 1.05 m up),
+# so the tracks are near there. (frame the gust's middle is on the view line, metres from the eye)
+GUSTS = [(35, 11.0), (185, 17.0), (335, 12.5)]
+GUST_V = 7.0         # m/s, the speed a gust front crosses the water
+GUST_LA, GUST_LC = 5.0, 10.0   # half-length along the wind and half-breadth across it, metres
+LAG = 10             # frames: shoots and leaves answer a gust a third of a second after it arrives
+PEND = 57            # frames: a hanging shoot's swing, 1.9 s (456 / 57 = 8, so it loops)
+SWING_TIP = 0.18     # metres at full gust for the thinnest free shoot (about 15 cm at a real tip)
+N_AIR = 12           # at most this many leaves in the air in any frame
+FLY_F = (30, 60)     # frames a carried leaf is in the air
+CATS_PAW = 3.0      # height of the fine ripple inside a gust (bump units; the still water's ripple is 0.002)
+DRIFT = 3.5          # metres downwind over its flight
 
 
 # the film's calendar: frame -> days after D0. Not even: each beat's middle lands on its season's moment (autumn's on the
 # data's peak of turned leaves still on, about 3 November; winter mid February; spring about 20 May)
-CAL = [(1, 0.0), (57, 45.0), (171, 120.0), (285, 225.0), (399, 318.0), (NFR + 1, YEAR)]
+CAL = [(1, 0.0), (57, 45.0), (171, 120.0), (228, 150.0), (285, 225.0), (399, 318.0), (NFR + 1, YEAR)]
+# (171 to 228 slowed to 30 days: the leaves came down in about 40 frames, too sudden)
 
 
 def vday(f):
@@ -144,10 +159,7 @@ def set_light(f):
 # --- the camera: a slow sway out and back ------------------------------------------------------------------------------
 
 def cam_at(f):
-    base = S.SETTING_CAMS["salt"]
-    a = math.radians(4.5 * math.sin(2 * math.pi * (f - 1) / NFR))
-    R = Matrix.Rotation(a, 4, "Z")
-    return dict(base, eye=(R @ Vector(base["eye"]).to_4d()).to_3d(), at=(R @ Vector(base["at"]).to_4d()).to_3d())
+    return dict(S.SETTING_CAMS["salt"])  # locked off: everything that moves is the wind or the year
 
 
 # --- geometry-node helpers -----------------------------------------------------------------------------------------------
@@ -218,15 +230,51 @@ def circle(g, frame, R):
     return g.xyz(g.m("MULTIPLY", g.m("COSINE", t), R), g.m("MULTIPLY", g.m("SINE", t), R), 0.0)
 
 
+def gust_field(g, p, frame):
+    """0 in calm water .. 1 inside a gust: soft, irregular patches travelling downwind with the gust, the field looping on
+    frame 457 (each gust's own time wraps half a film either side of its middle, and it is far off by then). Built of
+    nodes that shader and geometry trees share, so the water and the plants feel the same gust."""
+    S0 = S.SETTING_CAMS["salt"]
+    eye = Vector((S0["eye"].x, S0["eye"].y, 0.0))
+    view = (Vector((S0["at"].x, S0["at"].y, 0.0)) - eye).normalized()
+    out = None
+    for i, (fc, d) in enumerate(GUSTS):
+        tr = g.m("SUBTRACT", g.m("FLOORED_MODULO", g.m("ADD", frame, NFR / 2.0 - fc), float(NFR)), NFR / 2.0)
+        sd = g.m("MULTIPLY", tr, GUST_V / FPS)
+        centre = g.v("ADD", tuple(eye + view * d), g.v("SCALE", tuple(WIND_DIR), None, sd))
+        rel = g.v("MULTIPLY", g.v("SUBTRACT", p, centre), (1.0, 1.0, 0.0))
+        a = g.m("DIVIDE", g.v("DOT_PRODUCT", rel, tuple(WIND_DIR)), GUST_LA)
+        c = g.m("DIVIDE", g.v("DOT_PRODUCT", rel, tuple(PERP)), GUST_LC)
+        n1, _ = g.noise(g.v("ADD", rel, (17.0 * i, 5.0 * i, 3.0)), 0.13, 2.0)
+        r = g.m("ADD", g.m("SQRT", g.m("ADD", g.m("MULTIPLY", a, a), g.m("MULTIPLY", c, c))), g.m("MULTIPLY", g.m("SUBTRACT", n1, 0.5), 1.4))
+        gi = g.m("SUBTRACT", 1.0, g.smooth(r, 0.3, 1.0))
+        n2, _ = g.noise(g.v("ADD", rel, (3.0 * i, 11.0 * i, 7.0)), 0.45, 2.0)
+        gi = g.m("MULTIPLY", gi, g.m("ADD", 0.3, g.m("MULTIPLY", g.smooth(n2, 0.35, 0.62), 0.7)))
+        gi = g.m("MULTIPLY", gi, g.m("SUBTRACT", 1.0, g.smooth(g.m("ABSOLUTE", sd), 28.0, 45.0)))
+        out = gi if out is None else g.m("MAXIMUM", out, gi)
+    return out
+
+
 def wind(g, p, frame):
-    """Gust strength (0.25 calm .. 1) at p, and a sway vector (metres for amplitude 1)."""
+    """Gust strength (0.15 calm .. 1) at p, and a sway vector (metres for amplitude 1)."""
     gf, _ = g.noise(g.v("ADD", p, circle(g, frame, GUST_R)), GUST_S, 2.0)
-    strength = g.m("ADD", 0.15, g.m("MULTIPLY", g.smooth(gf, 0.42, 0.68), 0.85))
+    gust = gust_field(g, p, g.m("SUBTRACT", frame, float(LAG)))
+    strength = g.m("MINIMUM", g.m("ADD", g.m("ADD", 0.15, g.m("MULTIPLY", g.smooth(gf, 0.42, 0.68), 0.35)), g.m("MULTIPLY", gust, 0.6)), 1.0)
     _, wc = g.noise(g.v("ADD", g.v("SCALE", p, None, 0.6), circle(g, frame, SWAY_R)), 1.0, 1.0)
     wob = g.v("SUBTRACT", wc, (0.5, 0.5, 0.5))
     wob = g.v("MULTIPLY", wob, (1.0, 1.0, 0.3))
     sway = g.v("SCALE", g.v("ADD", g.v("SCALE", WIND_DIR, None, 0.5), wob), None, strength)
-    return strength, sway
+    return strength, sway, gust
+
+
+def swing(g, p, frame, gust):
+    """A free shoot as a pendulum: leans downwind with the (lagged) gust and swings on PEND frames, each shoot in its own
+    phase. Metres for weight 1."""
+    ph, _ = g.noise(g.v("SCALE", p, None, 1.0), 0.6, 1.0)
+    t = g.m("ADD", g.m("MULTIPLY", frame, 2 * math.pi / PEND), g.m("MULTIPLY", ph, 4 * math.pi))
+    along = g.m("MULTIPLY", gust, g.m("ADD", 0.55, g.m("MULTIPLY", g.m("SINE", t), 0.45)))
+    side = g.m("MULTIPLY", gust, g.m("MULTIPLY", g.m("COSINE", t), 0.25))
+    return g.v("ADD", g.v("SCALE", tuple(WIND_DIR), None, along), g.v("SCALE", tuple(PERP), None, side))
 
 
 def island_centre(g, geo_pos):
@@ -291,6 +339,12 @@ def leaves_group():
     u2 = g.ratio(g.m("SUBTRACT", V, g.m("ADD", b, YEAR)), span)
     fresh2 = g.ratio(g.m("SUBTRACT", V, g.m("ADD", b, YEAR)), g.m("ADD", span, YOUNG_DAYS))  # new leaves stay light a while
     fade1 = g.m("DIVIDE", g.m("SUBTRACT", g.m("ADD", f2, 3.0), V), 3.0, clamp=True)
+    # a carried leaf: hangs until its release frame, then is in the air for _FLYF frames and is gone at the water
+    fly = g.named("_FLY")
+    tfly = g.m("DIVIDE", g.m("SUBTRACT", frame, g.named("_RF")), g.m("MAXIMUM", g.named("_FLYF"), 1.0))
+    aloft = g.m("MULTIPLY", fly, g.m("MULTIPLY", g.m("GREATER_THAN", tfly, 0.0), g.m("LESS_THAN", tfly, 1.0)))
+    tf01 = g.m("MULTIPLY", tfly, 1.0, clamp=True)
+    fade1 = g.m("ADD", g.m("MULTIPLY", fade1, g.m("SUBTRACT", 1.0, fly)), g.m("MULTIPLY", fly, g.m("LESS_THAN", tfly, 1.0)))
     s1 = g.m("MULTIPLY", u1, fade1)
     s = g.m("MAXIMUM", s1, u2)
     first = g.m("LESS_THAN", V, f2)
@@ -312,12 +366,21 @@ def leaves_group():
     w = g.m("MULTIPLY", g.m("MULTIPLY", faller, g.m("SUBTRACT", 1.0, first)), g.m("LESS_THAN", V, LIFT + 10.0))
     pw = g.v("ADD", g.v("SCALE", p1, None, g.m("SUBTRACT", 1.0, w)), g.v("SCALE", pf, None, w))
     turn = g.m("MAXIMUM", turn, w)  # a leaf on the water keeps its colour
+    turn = g.m("MAXIMUM", turn, aloft)
+    rnd = g.named("_RND")
+    wig = g.m("SINE", g.m("ADD", g.m("MULTIPLY", tf01, 7.0), g.m("MULTIPLY", rnd, 6.28)))
+    fall = g.m("MULTIPLY", g.m("SUBTRACT", cz, zw), g.m("POWER", tf01, 1.4))
+    flight = g.v("ADD", g.v("SCALE", tuple(WIND_DIR), None, g.m("MULTIPLY", tf01, DRIFT)),
+                 g.v("ADD", g.v("SCALE", tuple(PERP), None, g.m("MULTIPLY", wig, 0.35)), g.xyz(0.0, 0.0, g.m("MULTIPLY", fall, -1.0))))
+    flight = g.v("SCALE", flight, None, aloft)
+    pw = g.v("ADD", pw, flight)
     # the breeze: sway with the gust field; flutter about the leaf's own centre; none once it lies on the water
-    strength, sway = wind(g, c, frame)
+    strength, sway, gust = wind(g, c, frame)
     calm = g.m("SUBTRACT", 1.0, g.m("MULTIPLY", w, flat))
     fl, fc = g.noise(g.v("ADD", g.v("SCALE", c, None, 5.0), circle(g, frame, FLUT_R)), 1.0, 1.0)
     # a leaf flaps on its stalk (about the base edge) and twists a little about its midrib
     ang = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", fl, 0.5), LEAF_FLAP), g.m("MULTIPLY", strength, calm))
+    ang = g.m("ADD", ang, g.m("MULTIPLY", aloft, g.m("MULTIPLY", tf01, g.m("ADD", 9.0, g.m("MULTIPLY", rnd, 9.0)))))  # tumbling
     _, _, tw = g.sep(fc)
     hinge = g.named("_HINGE", "FLOAT_VECTOR")
     mid = g.v("NORMALIZE", g.v("CROSS_PRODUCT", hinge, (0.0, 0.0, 1.0)))
@@ -326,10 +389,14 @@ def leaves_group():
     rot.rotation_type = "AXIS_ANGLE"
     g.L.new(pw, rot.inputs["Vector"])
     centre_now = g.v("ADD", g.v("SCALE", c, None, g.m("SUBTRACT", 1.0, w)), g.v("SCALE", g.v("SUBTRACT", c, g.xyz(0.0, 0.0, drop)), None, w))
+    centre_now = g.v("ADD", centre_now, flight)
     g.L.new(centre_now, rot.inputs["Center"])
     g.L.new(axis, rot.inputs["Axis"])
     g.L.new(ang, rot.inputs["Angle"])
     final = g.v("ADD", rot.outputs["Vector"], g.v("SCALE", sway, None, g.m("MULTIPLY", LEAF_SWAY, calm)))
+    # a leaf on a free shoot goes with it (its stem's weight, looked up at build); not once it is in the air
+    sw = g.m("MULTIPLY", g.m("MULTIPLY", g.named("_SWING"), SWING_TIP), g.m("SUBTRACT", 1.0, aloft))
+    final = g.v("ADD", final, g.v("SCALE", swing(g, c, frame, gust), None, sw))
     sp = g.N.new("GeometryNodeSetPosition")
     g.L.new(geo, sp.inputs["Geometry"])
     g.L.new(final, sp.inputs["Position"])
@@ -359,7 +426,7 @@ def flowers_group():
     pos = g.N.new("GeometryNodeInputPosition").outputs[0]
     c = island_centre(g, pos)
     p = g.v("ADD", c, g.v("SCALE", g.v("SUBTRACT", pos, c), None, s))
-    strength, sway = wind(g, c, frame)
+    strength, sway, gust = wind(g, c, frame)
     p = g.v("ADD", p, g.v("SCALE", sway, None, 0.02))
     sp = g.N.new("GeometryNodeSetPosition")
     g.L.new(geo, sp.inputs["Geometry"])
@@ -376,11 +443,18 @@ def stems_wind_group(swap):
     away = g.named("_AWAY", "FLOAT_VECTOR")
     held = g.m("MINIMUM", g.v("LENGTH", away), 1.0)
     thin = g.m("SUBTRACT", 1.0, g.m("DIVIDE", g.named("_RFINAL"), 0.008), clamp=True)
-    amp = g.m("MULTIPLY", g.m("MULTIPLY", g.m("SUBTRACT", 1.0, held), thin), 0.05)
-    strength, sway = wind(g, pos, frame)
+    # free and thin: a pendulum; tied along a timber: still. Blurred along the stem so a shoot bends out of its tie
+    # instead of breaking there
+    blur = g.N.new("GeometryNodeBlurAttribute")
+    blur.data_type = "FLOAT"
+    blur.inputs["Iterations"].default_value = 24
+    g.L.new(g.m("MULTIPLY", g.m("SUBTRACT", 1.0, held), g.m("MULTIPLY", thin, thin)), blur.inputs["Value"])
+    wgt = blur.outputs["Value"]
+    strength, sway, gust = wind(g, pos, frame)
+    geo = store(g, gin.outputs["Geometry"], "cine_w", wgt)
     sp = g.N.new("GeometryNodeSetPosition")
-    g.L.new(gin.outputs["Geometry"], sp.inputs["Geometry"])
-    g.L.new(g.v("SCALE", sway, None, amp), sp.inputs["Offset"])
+    g.L.new(geo, sp.inputs["Geometry"])
+    g.L.new(g.v("SCALE", swing(g, pos, frame, gust), None, g.m("MULTIPLY", wgt, SWING_TIP)), sp.inputs["Offset"])
     g.L.new(sp.outputs[0], gout.inputs[0])
     return ng
 
@@ -412,6 +486,7 @@ def point_random(me):
 def plan_year(objs, habits):
     """Write _T0, _T1, _F2, _FALLER on each leaf mesh. Returns a per-taxon summary for the report."""
     summary = {}
+    pending = []
     for o in objs:
         if not o.name.startswith("leaves."):
             continue
@@ -468,6 +543,7 @@ def plan_year(objs, habits):
         for k, v in (("_STALK", stalk), ("_HINGE", hinge)):
             a = me.attributes.get(k) or me.attributes.new(k, "FLOAT_VECTOR", "POINT")
             a.data.foreach_set("vector", np.repeat(v, 4, axis=0).astype(np.float32).ravel())
+        pending.append((o, me, falls & (not evergreen) & (F2 > D0 + 80) & (F2 < D0 + 200), F2, rnd, h, h3))
         cards_now = int(now.sum() // 4)
         s = summary.setdefault(taxon, {"habit": habit or "?", "leaves_out_3415": 0, "fall": 0, "turn_samples": 0,
                                        "last_year_fall_share": round(p_fall, 2)})
@@ -478,7 +554,86 @@ def plan_year(objs, habits):
             import datetime as dt
             day = lambda x: (dt.date(2027, 3, 1) + dt.timedelta(days=int(x + YEAR))).strftime("%d %b")
             s["turn_from"], s["fall_median"] = day(np.median(samp[:, 0]) if turned.sum() else samp[0, 0]), day(np.median(samp[:, 2]))
+    carried(pending)
     return summary
+
+
+def carried(pending):
+    """Choose the leaves the wind carries off in autumn: in a random order, any falling deciduous leaf whose flight keeps
+    every frame at N_AIR or fewer in the air. Writes _RND, _FLY, _RF (release frame), _FLYF (frames aloft)."""
+    fr = np.array([k for k, _ in CAL], float)
+    dy = np.array([d for _, d in CAL], float)
+    cand = []
+    for j, (o, me, ok, F2, rnd, h, h3) in enumerate(pending):
+        n = len(F2)
+        for k, v in (("_RND", rnd), ("_FLY", np.zeros(n)), ("_RF", np.full(n, 1e6)), ("_FLYF", np.ones(n))):
+            a = me.attributes.get(k) or me.attributes.new(k, "FLOAT", "POINT")
+            a.data.foreach_set("value", v.astype(np.float32))
+        idx = np.nonzero(ok[0::4])[0]
+        for i in idx:
+            cand.append((float(np.modf(rnd[4 * i] * 15485863.0)[0]), j, int(i)))
+    cand.sort()
+    air = np.zeros(NFR + 200)
+    chosen = {}
+    for key, j, i in cand:
+        F2 = pending[j][3][4 * i]
+        rf = float(np.interp(F2 - D0, dy, fr))
+        ff = FLY_F[0] + (FLY_F[1] - FLY_F[0]) * pending[j][5][4 * i]
+        a, b = int(rf), int(rf + ff) + 1
+        if b >= NFR or air[a:b].max() >= N_AIR:
+            continue
+        air[a:b] += 1
+        chosen.setdefault(j, []).append((i, rf, ff))
+        if sum(len(v) for v in chosen.values()) >= 400:
+            break
+    for j, lst in chosen.items():
+        me = pending[j][1]
+        n = len(pending[j][3])
+        FL, RF, FF = np.zeros(n), np.full(n, 1e6), np.ones(n)
+        for i, rf, ff in lst:
+            FL[4 * i:4 * i + 4], RF[4 * i:4 * i + 4], FF[4 * i:4 * i + 4] = 1.0, rf, ff
+        for k, v in (("_FLY", FL), ("_RF", RF), ("_FLYF", FF)):
+            me.attributes[k].data.foreach_set("value", v.astype(np.float32))
+    tot = sum(len(v) for v in chosen.values())
+    print(f"CINE carried leaves: {tot}, at most {int(air.max())} in the air, frames {int(np.nonzero(air)[0].min()) if tot else 0}"
+          f"-{int(np.nonzero(air)[0].max()) if tot else 0}")
+
+
+def swing_weights(plants):
+    """Each leaf takes its nearest stem point's pendulum weight (cine_w, written by the stems' wind group)."""
+    from mathutils.kdtree import KDTree
+    bpy.context.scene.frame_set(1)
+    dg = bpy.context.evaluated_depsgraph_get()
+    stems = {o.name.split(".")[1]: o for o in plants if o.name.startswith("stems.")}
+    for o in plants:
+        if not o.name.startswith("leaves."):
+            continue
+        so = stems.get(o.name.split(".")[1])
+        me = o.data
+        n = len(me.vertices)
+        wl = np.zeros(n)
+        if so is not None:
+            ev = so.evaluated_get(dg)
+            sm = ev.to_mesh()
+            m = len(sm.vertices)
+            co = np.empty(m * 3)
+            sm.vertices.foreach_get("co", co)
+            w = np.empty(m)
+            sm.attributes["cine_w"].data.foreach_get("value", w)
+            ev.to_mesh_clear()
+            co = co.reshape(-1, 3)
+            kd = KDTree(m)
+            for k in range(m):
+                kd.insert(co[k], k)
+            kd.balance()
+            st = np.empty(n * 3)
+            me.attributes["_STALK"].data.foreach_get("vector", st)
+            st = st.reshape(-1, 3)
+            for c in range(0, n, 4):
+                wl[c:c + 4] = w[kd.find(st[c])[1]]
+            print(f"CINE swing {o.name}: {int((wl[0::4] > 0.05).sum())} of {n // 4} leaves on free shoots")
+        a = me.attributes.get("_SWING") or me.attributes.new("_SWING", "FLOAT", "POINT")
+        a.data.foreach_set("value", wl.astype(np.float32))
 
 
 # --- the leaf and water materials -------------------------------------------------------------------------------------------
@@ -509,9 +664,9 @@ def season_leaf_materials(palettes):
         links.new(uv.outputs[0], sep.inputs[0])
         r2 = S._math(nodes, links, "MULTIPLY", sep.outputs["X"], sep.outputs["X"])
         autumn = S._mix(nodes, links, r2, (*lin(pal["autumnA"]), 1), (*lin(pal["autumnB"]), 1))
-        hs = nodes.new("ShaderNodeHueSaturation")  # the palette's autumn read garish at dusk: a little less, a little darker
-        hs.inputs["Saturation"].default_value = 0.72
-        hs.inputs["Value"].default_value = 0.8
+        hs = nodes.new("ShaderNodeHueSaturation")  # autumn read as pink blossom in the warm light: deeper and darker (crimson, rust, amber)
+        hs.inputs["Saturation"].default_value = 1.15
+        hs.inputs["Value"].default_value = 0.5
         links.new(autumn, hs.inputs["Color"])
         autumn = hs.outputs["Color"]
         young = (*(0.4 * a + 0.6 * b for a, b in zip(lin(pal["young"]), FRESH)), 1)
@@ -520,6 +675,21 @@ def season_leaf_materials(palettes):
         for sock in targets:
             links.new(c, sock)
         mat["season"] = 1
+
+
+def _fcurves(act):
+    """An action's F-curves (Blender 5 keeps them in layers, strips and channelbags)."""
+    if hasattr(act, "fcurves") and act.fcurves is not None:
+        try:
+            return list(act.fcurves)
+        except TypeError:
+            pass
+    out = []
+    for layer in getattr(act, "layers", []):
+        for strip in layer.strips:
+            for cb in getattr(strip, "channelbags", []):
+                out.extend(cb.fcurves)
+    return out
 
 
 def season_water():
@@ -533,11 +703,18 @@ def season_water():
     tc = next(n for n in nodes if n.bl_idname == "ShaderNodeTexCoord")
 
     def driven(expr):
+        """A value that follows the frame. Keyframed on every frame, not a driver: scripted drivers did not run in a
+        windowless --factory-startup render (the cat's paws never came)."""
         v = nodes.new("ShaderNodeValue")
-        fc = v.outputs[0].driver_add("default_value")
-        fc.driver.type = "SCRIPTED"
-        fc.driver.expression = expr
-        return v.outputs[0]
+        sock = v.outputs[0]
+        for f in range(1, NFR + 2):
+            sock.default_value = eval(expr, {"frame": f, "cos": math.cos, "sin": math.sin, "pi": math.pi})
+            sock.keyframe_insert("default_value", frame=f)
+        act = mat.node_tree.animation_data.action
+        for fc in _fcurves(act):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+        return sock
 
     def circ(R):
         cx = driven(f"{R}*cos(2*pi*(frame-1)/{NFR})")
@@ -555,17 +732,22 @@ def season_water():
         return n.outputs[0]
 
     links.new(vadd(tc.outputs["Object"], circ(FLUT_R / 3.0)), rip.inputs["Vector"])
-    gust = nodes.new("ShaderNodeTexNoise")
-    gust.inputs["Scale"].default_value = GUST_S
-    gust.inputs["Detail"].default_value = 2.0
-    links.new(vadd(tc.outputs["Object"], circ(GUST_R)), gust.inputs["Vector"])
-    mr = nodes.new("ShaderNodeMapRange")
-    mr.interpolation_type = "SMOOTHSTEP"
-    mr.inputs["From Min"].default_value = 0.42
-    mr.inputs["From Max"].default_value = 0.68
-    links.new(gust.outputs["Fac"], mr.inputs["Value"])
-    amp = S._math(nodes, links, "ADD", 0.002, S._math(nodes, links, "MULTIPLY", mr.outputs["Result"], 0.03))
-    links.new(amp, rip_term.inputs[1])
+    # cat's paws: inside a gust the mirror ruffles with fine ripples, a little rougher, darker and cooler; glass between
+    g = G(mat.node_tree)
+    gw = gust_field(g, tc.outputs["Object"], driven("frame"))
+    links.new(S._math(nodes, links, "ADD", 0.002, S._math(nodes, links, "MULTIPLY", gw, 0.012)), rip_term.inputs[1])
+    fine = nodes.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value = 4.5  # ripples of about 20 cm: finer ones blurred to a haze at this distance
+    fine.inputs["Detail"].default_value = 3.0
+    links.new(vadd(tc.outputs["Object"], circ(FLUT_R * 1.5)), fine.inputs["Vector"])
+    h = S._math(nodes, links, "ADD", bump.inputs["Height"].links[0].from_socket,
+                S._math(nodes, links, "MULTIPLY", fine.outputs["Fac"], S._math(nodes, links, "MULTIPLY", gw, CATS_PAW)))
+    links.new(h, bump.inputs["Height"])
+    mix = next(n for n in nodes if n.bl_idname == "ShaderNodeMixShader")
+    links.new(S._math(nodes, links, "ADD", 0.12, S._math(nodes, links, "MULTIPLY", gw, 0.35)), mix.inputs["Fac"])
+    bsdf = next(n for n in nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    old = bsdf.inputs["Roughness"].links[0].from_socket
+    links.new(S._math(nodes, links, "ADD", old, S._math(nodes, links, "MULTIPLY", gw, 0.12)), bsdf.inputs["Roughness"])
 
 
 # --- build, render ------------------------------------------------------------------------------------------------------
@@ -607,8 +789,11 @@ def build():
     for o in plants:
         if o.name.startswith("leaves.") and len(o.data.uv_layers) > 1 and o.data.materials:
             o.data.materials[0]["uv1"] = o.data.uv_layers[1].name
+    swing_weights(plants)
     season_leaf_materials(palettes)
     season_water()
+    bf = {b + 1: 1 + round(b * NFR / 16) for b in range(16)}  # for post.py finish's beat sheet
+    (OUTF / "arrivals.json").write_text(json.dumps({"beat_frames": bf}), encoding="utf-8")
     sc = bpy.context.scene
     sc.frame_start, sc.frame_end = 1, NFR
     sc.render.fps = FPS
